@@ -111,6 +111,7 @@ def test_scan_ready_validate_set():
         id(MODEL_7600I_V1),
         id(MODEL_7600I_V2),
         id(MODEL_8200I),
+        id(MODEL_8100),
     }
     for m in KNOWN_MODELS:
         if m in (
@@ -120,6 +121,7 @@ def test_scan_ready_validate_set():
             MODEL_7600I_V1,
             MODEL_7600I_V2,
             MODEL_8200I,
+            MODEL_8100,
         ):
             assert m.scan_ready is True
             continue

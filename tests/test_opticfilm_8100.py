@@ -78,8 +78,8 @@ def test_identity_and_routing():
     assert isinstance(create_asic(GenesysUsbProtocol(FakeUsbTransport()), MODEL_8100), Gl845)
 
 
-def test_not_scan_ready_and_colour_only():
-    assert MODEL_8100.scan_ready is False
+def test_scan_ready_and_colour_only():
+    assert MODEL_8100.scan_ready is True
     assert MODEL_8100.supports_infrared is False
     assert MODEL_8100.resolutions_dpi == (7200, 3600, 1800, 900)
 

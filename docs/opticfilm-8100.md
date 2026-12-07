@@ -13,10 +13,26 @@ The model is `MODEL_8100` in `device/model_8100.py`, with its tables in
 path. `Model8100` is a leaf of its own: it does not subclass the 8200i or the
 7400 v2 and shares no tables with them.
 
-**Status: not hardware-tested (`scan_ready=False`).** `Scanner.open()` opens
-the scanner for status, lamp and register access; `scan()`, `calibrate()`,
-`home()` and `park()` are locked. Motor steps run only through the lab tool
-below.
+**Status: hardware-tested on one unit (`scan_ready=True`).** `Scanner.open()`
+and `Scanner.scan()` work as on the other scan-ready models.
+
+## Hardware test
+
+Run on one 8100 by an external tester with the lab tool (macOS, Apple
+Silicon), recorded in
+[issue #184](https://github.com/jboneng/pyopticfilm/issues/184):
+
+| Run | Result |
+|---|---|
+| Home, small uncalibrated scan, park | Passed |
+| Calibrated full frames at 900, 1800, 3600 and 7200 dpi | Passed |
+| Calibrated 3600 dpi crop from the middle of the frame | Passed |
+| Multi-exposure, full frame at 1800 dpi | Passed |
+
+The lamp was visibly on during the scans, and the carriage was at home after
+every run.
+
+Not run on the 8100: cancel during a scan.
 
 ## Where the values come from
 
@@ -58,9 +74,12 @@ The 8100 therefore uses the same settings that were hardware-tested on the
 - **900 dpi.** The values continue the captured ladder.
 - **Multi-exposure.** The limits are the 8200i's (long pass up to 42000).
 
+Both ran in the hardware test above.
+
 ## Lab bring-up
 
-Keep a hand near the power switch for every motor step.
+The first stages of the hardware test. Keep a hand near the power switch for
+every motor step.
 
 ```bash
 uv run python tools/bringup_gl845_8200i.py --model 8100 --steps open,status
@@ -72,23 +91,21 @@ uv run python tools/bringup_gl845_8200i.py --model 8100 \
     --allow-unvalidated --steps init,home,calib --log bringup_8100.log
 ```
 
-`scan_ready` is flipped only after the sign-off checklist in
-[scanner-validation.md](scanner-validation.md#hardware-sign-off-scan-ready--lock-oracle-edits)
-passes on an 8100.
-
 ## Open questions
 
-- **Lamp.** On the tester's unit the lamp stayed dark after `init` and
-  `lamp_on`, although the ASIC reported it on (`0x03 = 0xBF`, status `0x41`
-  lamp bit set). That run used the SANE 7400 boot table. SilverFast lights the
-  lamp with the same bits (`0x03 = 0xBF`, `0xA8 = 0x20`), and at cold start it
-  switches the lamp off (`0x9F`, then `0x8F`). Whether the lamp works with the
-  current tables is not known until a calibration run compares the white strip
-  with the dark frame.
+- **Pauses at 7200 dpi.** The tester heard three short motor pauses during
+  the full-frame 7200 dpi scan; the image was not visibly affected. The likely
+  cause is the scanner's buffer filling faster than USB drains it. Not yet
+  investigated.
+- **Lamp with `lamp_on` alone.** With the earlier SANE 7400 tables the lamp
+  stayed dark after `init` and `lamp_on`, although the ASIC reported it on
+  (`0x03 = 0xBF`, status `0x41` lamp bit set). With the current tables the
+  lamp lights during scans. `lamp_on` by itself has not been tried again.
 - **Front-end offsets.** SilverFast settles this unit's offsets at 265 / 262 /
   267, which are 9-bit codes with the top bit set (`0x3A = 0x01`). The 8200i
-  unit settled at 4 / 2 / 1. The GL845 driver writes offsets as 8-bit codes, so
-  the black level on the 8100 needs checking on the first calibrated scan.
+  unit settled at 4 / 2 / 1. The GL845 driver writes offsets as 8-bit codes.
+  The black level of the test scans has not yet been compared with a
+  SilverFast scan of the same frame.
 - **Boot table.** The driver boots with the SANE GL846 table. SilverFast's own
   cold-start table (`8100_cold_start.pcapng`) differs in several registers
   (for example `0x0B = 0x4C`, `0x1E = 0x10`, `0x80 = 0x00`); the scan-time

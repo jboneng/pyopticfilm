@@ -22,7 +22,7 @@ if TYPE_CHECKING:
 
 logger = get_logger(__name__)
 
-# OpticFilm 8200i (GL845) — probe-only in this release
+# OpticFilm 8200i (GL845) — scan-ready in this release
 VID_PLUSTEK = 0x07B3
 PID_OPTICFILM_8200I = 0x130D
 
@@ -46,7 +46,7 @@ PID_OPTICFILM_7300 = 0x0C12
 PID_OPTICFILM_7400 = 0x0C3A  # bcd 0x0400 → 7300 tables; bcd 0x0605 → 7400-v2
 PID_OPTICFILM_7500I = 0x0C13
 PID_OPTICFILM_7600I = 0x0C3B  # bcd 0x0400 → 7600i v1; bcd 0x0605 → 7600i v2 (8200i tables)
-PID_OPTICFILM_8100 = 0x130C  # GL845, capture-derived tables; probe-only until hardware sign-off
+PID_OPTICFILM_8100 = 0x130C  # GL845, capture-derived tables; scan-ready (no IR)
 
 SUPPORTED_IDS: frozenset[tuple[int, int]] = frozenset(
     {
@@ -282,7 +282,8 @@ class UsbDeviceHandle:
                 f"Device {info.device_id} is not a known OpticFilm. "
                 f"This release scans OpticFilm 8200i SE (07b3:1825), "
                 f"OpticFilm 8100 (V2) (07b3:1824), OpticFilm 8300i SE "
-                f"(07b3:181f), and OpticFilm 7600i v1 and v2 (07b3:0c3b); "
+                f"(07b3:181f), OpticFilm 7600i v1 and v2 (07b3:0c3b), "
+                f"OpticFilm 8200i (07b3:130d), and OpticFilm 8100 (07b3:130c); "
                 f"other PIDs may open for probe/status only."
             )
         self.info = info
@@ -312,7 +313,8 @@ class UsbDeviceHandle:
                 raise DeviceNotFoundError(
                     "No OpticFilm found. This release scans OpticFilm 8200i SE "
                     "(07b3:1825), OpticFilm 8100 (V2) (07b3:1824), OpticFilm "
-                    "8300i SE (07b3:181f), and OpticFilm 7600i v1 and v2 (07b3:0c3b). "
+                    "8300i SE (07b3:181f), OpticFilm 7600i v1 and v2 (07b3:0c3b), "
+                    "OpticFilm 8200i (07b3:130d), and OpticFilm 8100 (07b3:130c). "
                     "Check cabling and WinUSB binding — see "
                     "docs/windows-setup.md."
                 )

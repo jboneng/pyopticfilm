@@ -8,13 +8,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
-- **`tools/bringup_gl845_8200i.py --model 8100`** runs the lab bring-up steps on the GL845 OpticFilm 8100. Motor and image steps still need `--allow-unvalidated`.
+- **OpticFilm 8100** (`07b3:130c`, GL845, no infrared) is hardware-tested and can scan (`scan_ready=True`). One unit ran calibration, full-frame colour at 900, 1800, 3600 and 7200 dpi, a 3600 dpi crop, multi-exposure at 1800 dpi, and home/park ([#184](https://github.com/jboneng/pyopticfilm/issues/184)). The full-frame 7200 dpi scan had three short motor pauses with no visible effect on the image. Cancel has not been run on this model. Details are in [docs/opticfilm-8100.md](docs/opticfilm-8100.md).
+- **`tools/bringup_gl845_8200i.py --model 8100`** runs the lab bring-up steps on the GL845 OpticFilm 8100.
 
 ### Changed
 
-- **OpticFilm 8100** (`07b3:130c`, GL845) now follows SilverFast captures of a real unit (issue #184) instead of the SANE 7400 tables. It stays locked (`scan_ready=False`) until it is tested on hardware. Details are in [docs/opticfilm-8100.md](docs/opticfilm-8100.md).
+- **OpticFilm 8100** (`07b3:130c`, GL845) now follows SilverFast captures of a real unit (issue #184) instead of the SANE 7400 tables.
   - **Resolutions** are 900, 1800, 3600 and 7200 dpi. They were 600, 1200, 2400, 3600 and 7200.
-  - **Motor, feed, homing, calibration and sensor sampling** are the settings SilverFast uses. Its 8100 scans are register-identical to its 8200i scans at 1800, 3600 and 7200 dpi apart from the frame size, so these are the values hardware-tested on the 8200i. 900 dpi and multi-exposure were not captured on the 8100.
+  - **Motor, feed, homing, calibration and sensor sampling** are the settings SilverFast uses. Its 8100 scans are register-identical to its 8200i scans at 1800, 3600 and 7200 dpi apart from the frame size, so these are the values hardware-tested on the 8200i. 900 dpi and multi-exposure were not captured on the 8100; both use the 8200i's values.
   - **No infrared:** `mode="infrared"` and `infrared=True` are refused.
 
 ### Notes for integrators

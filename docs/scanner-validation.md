@@ -6,15 +6,15 @@ without a physical device, and how that differs from hardware bring-up.
 Protocol tests **do not** prove that a physical scanner works. Motor timing,
 lamp/AFE analogue behaviour, firmware quirks, and real USB races are out of
 scope. The OpticFilm 8200i SE, OpticFilm 8100 (V2), OpticFilm 8300i SE,
-OpticFilm 7600i v1, OpticFilm 7600i v2, and OpticFilm 8200i are hardware-tested
-(`scan_ready=True`). Every other model keeps `scan_ready=False` until it has
+OpticFilm 7600i v1, OpticFilm 7600i v2, OpticFilm 8200i, and OpticFilm 8100 are
+hardware-tested (`scan_ready=True`). Every other model keeps `scan_ready=False` until it has
 produced a real image and a successful park.
 
 ## Support levels
 
 | Level | Meaning |
 |-------|---------|
-| **Hardware tested** | Live scan + park on physical hardware. Currently the 8200i SE, 8100 (V2), 8300i SE, 7600i v1, 7600i v2, and 8200i. |
+| **Hardware tested** | Live scan + park on physical hardware. Currently the 8200i SE, 8100 (V2), 8300i SE, 7600i v1, 7600i v2, 8200i, and 8100. |
 | **Protocol validated** | Python USB traffic for a documented setup matches a golden trace, and optical registers match independently computed geometry. A SANE genesys register dump, when present, is an additional oracle. |
 | **Experimental** | Tables and session code exist; `scan()`, `home()`, `park()`, and `calibrate()` stay locked. |
 
@@ -226,12 +226,13 @@ open work are in [opticfilm-8200i.md](opticfilm-8200i.md).
 
 ### 8100 bring-up status
 
-Not hardware-tested (`scan_ready=False`). `MODEL_8100` (`07b3:130c`,
+Hardware-tested (`scan_ready=True`). `MODEL_8100` (`07b3:130c`,
 `bcdDevice=0x0605`) is a leaf of its own, built from SilverFast captures of a
-real unit ([issue #184](https://github.com/jboneng/pyopticfilm/issues/184)).
-Its scans are register-identical to the 8200i's apart from the frame size. Run
-the lab tool with `--model 8100`; captures, values and open questions are in
-[opticfilm-8100.md](opticfilm-8100.md).
+real unit. Tested on that one unit by an external tester, recorded in
+[issue #184](https://github.com/jboneng/pyopticfilm/issues/184): calibration,
+full-frame colour at 900, 1800, 3600 and 7200 dpi, a 3600 dpi crop,
+multi-exposure at 1800 dpi, and home/park. Cancel has not been run on this
+model. Details and open work are in [opticfilm-8100.md](opticfilm-8100.md).
 
 ### 7600i v2 bring-up status
 

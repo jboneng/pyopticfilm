@@ -72,15 +72,15 @@ refuse to scan them until that model is hardware-validated (`scan_ready`) —
 unless you check **Override safety HW gate** (warning dialog; motors/lamp can
 run).
 
-## Quick start (real non-scan-ready bring-up, e.g. GL845 8100)
+## Quick start (real non-scan-ready bring-up, e.g. GL845 7400 v2)
 
-Lesson from early GL845 8100 HW (`07b3:130c`): override unlocks the gate; it
-does **not** make full-TA high-PPI Scan safe. Do not confuse this with the
-scan-ready GL128 **8100 (V2)** (`07b3:1824`).
+Lesson from early GL845 8100 runs (`07b3:130c`, on the SANE tables it used
+before it became scan-ready): override unlocks the gate; it does **not** make
+full-TA high-PPI Scan safe.
 
 1. Uncheck **Run against MOCK**, check **Override safety HW gate** (accept warning).
 2. Leave **Apply calib** on (default). Use **Clear calib cache** if you change film or lamp.
-3. **Prescan** (uses the model’s lowest PPI, e.g. 600 on 8100) — Lab clamps to a
+3. **Prescan** (uses the model’s lowest PPI, e.g. 600 on the 7400 v2) — Lab clamps to a
    short Y strip, not full TA.
 4. If the image is rainbow-striped with a recognizable scene, toggle **USB planar RGB**
    and Prescan again (chunky vs planar decode).
@@ -286,10 +286,11 @@ with `python -m tools.register_reference` after editing the catalog.
   the power switch. The override turns **Apply calib** off; the 135i
   calibration strips are stationary, so it can be turned back on.
 
-### Unvalidated non-scan-ready (GL845 8100 / aliases, …)
+### Unvalidated non-scan-ready (GL845 7400 v2, …)
 
 - Prescan and uncropped Scan use a **short Y strip** (~5 mm / ≤18% of TA), never
-  full TA — full-frame high PPI was observed to grind the motor on a GL845 8100.
+  full TA — full-frame high PPI was observed to grind the motor on a GL845 8100 before
+  it had its own tables.
 - Tall rubber-band crops are clamped to that same height budget.
 - High-PPI Scan (≥2400) with override on prompts a warning before the clamped move.
 - Prefer **Apply calib** off and **USB planar RGB** experiments before long travels.

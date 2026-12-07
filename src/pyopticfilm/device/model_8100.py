@@ -34,11 +34,13 @@ change to the 8200i cannot reach the 8100. Every value below is declared here.
     before is not what SilverFast programs.
 
 **Not captured on the 8100**
-    900 dpi and multi-exposure. Their values are the ones hardware-tested on
-    the 8200i.
+    900 dpi and multi-exposure. Their values are the 8200i's; both ran on the
+    8100 in the hardware test.
 
-``scan_ready`` stays False until the hardware sign-off in
-``docs/scanner-validation.md`` passes on an 8100.
+**scan_ready**
+    True. Tested on one 8100 (issue #184): calibration, full-frame colour at
+    900, 1800, 3600 and 7200 dpi, a 3600 dpi crop, multi-exposure at 1800 dpi,
+    home and park. Details are in ``docs/opticfilm-8100.md``.
 """
 
 from __future__ import annotations
@@ -100,7 +102,7 @@ MOTOR_8100 = MotorProfile(
 
 @dataclass(frozen=True)
 class Model8100:
-    """OpticFilm 8100 — GL845, colour only; not yet scan_ready."""
+    """OpticFilm 8100 — GL845, colour only; hardware-tested."""
 
     name: str = "plustek-opticfilm-8100"
     vendor: str = "PLUSTEK"
@@ -109,8 +111,8 @@ class Model8100:
     usb_vendor_id: int = 0x07B3
     usb_product_id: int = 0x130C
 
-    #: Locked until the hardware sign-off passes on an 8100.
-    scan_ready: bool = False
+    #: Hardware-tested on one 8100 (issue #184).
+    scan_ready: bool = True
 
     resolutions_dpi: tuple[int, ...] = RESOLUTIONS_8100
     bpp_gray: tuple[int, ...] = (16,)
