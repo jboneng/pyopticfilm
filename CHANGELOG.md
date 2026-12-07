@@ -6,6 +6,21 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Added
+
+- **`tools/bringup_gl845_8200i.py --model 8100`** runs the lab bring-up steps on the GL845 OpticFilm 8100. Motor and image steps still need `--allow-unvalidated`.
+
+### Changed
+
+- **OpticFilm 8100** (`07b3:130c`, GL845) now follows SilverFast captures of a real unit (issue #184) instead of the SANE 7400 tables. It stays locked (`scan_ready=False`) until it is tested on hardware. Details are in [docs/opticfilm-8100.md](docs/opticfilm-8100.md).
+  - **Resolutions** are 900, 1800, 3600 and 7200 dpi. They were 600, 1200, 2400, 3600 and 7200.
+  - **Motor, feed, homing, calibration and sensor sampling** are the settings SilverFast uses. Its 8100 scans are register-identical to its 8200i scans at 1800, 3600 and 7200 dpi apart from the frame size, so these are the values hardware-tested on the 8200i. 900 dpi and multi-exposure were not captured on the 8100.
+  - **No infrared:** `mode="infrared"` and `infrared=True` are refused.
+
+### Notes for integrators
+
+- `MODEL_8100` moved from `pyopticfilm.device.model_7400` to the new `pyopticfilm.device.model_8100`, and is now an instance of its own class `Model8100` (no longer a `Model7400`). Both names are exported from `pyopticfilm` and `pyopticfilm.device`.
+
 ## [1.3.11] - 2026-11-24
 
 ### Added

@@ -10,7 +10,7 @@ import pytest
 
 from pyopticfilm.asic.registers import Gl845Registers
 from pyopticfilm.asic.status import ScannerStatus
-from pyopticfilm.device.model_7400 import MODEL_8100
+from pyopticfilm.device.model_8100 import MODEL_8100
 from pyopticfilm.device.model_8200i import MODEL_8200I
 from pyopticfilm.device.model_8200i_se import MODEL_8200I_SE
 from pyopticfilm.device.select import create_asic, model_is_scan_ready

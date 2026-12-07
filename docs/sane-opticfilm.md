@@ -18,7 +18,7 @@ tables with capture-derived motor and sensor overrides and is hardware-tested
 | OpticFilm 8100 (V2) | `07b3:1824` | GL128 | *(none)* | capture / `Gl128` (no IR) |
 | OpticFilm 8300i SE | `07b3:181f` | GL128 | *(none)* | capture / `Gl128` (IR) |
 | OpticFilm 8200i | `07b3:130d` | GL845 | `CCD_PLUSTEK_OPTICFILM_8200I` | `CommandSetGl846` (`gl846.cpp`) |
-| OpticFilm 8100 | `07b3:130c` | GL845 | same sensor as 7400/8200i family | `gl846.cpp` |
+| OpticFilm 8100 | `07b3:130c` | GL845 | *(capture-derived, see [opticfilm-8100.md](opticfilm-8100.md))* | `gl846.cpp` path, own leaf `Model8100` |
 | OpticFilm 7600i v2 | `07b3:0c3b` bcd `0x0605` | GL845 | alias of 8200i tables | `gl846.cpp` |
 | OpticFilm 7400 v2 | `07b3:0c3a` bcd `0x0605` | GL845 | `CCD_PLUSTEK_OPTICFILM_7400` | `gl846.cpp` |
 | OpticFilm 7500i | `07b3:0c13` | GL843 | `CCD_PLUSTEK_OPTICFILM_7500I` | `gl843.cpp` |

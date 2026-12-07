@@ -8,7 +8,7 @@ from pathlib import Path
 
 import numpy as np
 
-from pyopticfilm.device.model_7400 import MODEL_8100
+from pyopticfilm.device.model_7400 import MODEL_7400
 from pyopticfilm.device.model_8300i_se import MODEL_8300I_SE
 from pyopticfilm.usb.protocol import (
     REQUEST_BUFFER,
@@ -72,7 +72,7 @@ def _u24_bytes(addr: int, value: int) -> list[tuple[int, int]]:
 
 
 def test_analyze_usbpcap_registers_and_bulk(tmp_path: Path):
-    # Optical window: DPISET=200 (1200 dpi on 8100), STR=0 END=16, LINCNT=2, FEEDL=100
+    # Optical window: DPISET=200 (1200 dpi on the 7400 v2), STR=0 END=16, LINCNT=2, FEEDL=100
     pairs: list[tuple[int, int]] = []
     pairs += _u16_bytes(0x2C, 200)
     pairs += _u16_bytes(0x30, 0)
@@ -123,7 +123,7 @@ def test_analyze_usbpcap_registers_and_bulk(tmp_path: Path):
     assert snap["lincnt"] == 2
     assert snap["feedl"] == 100
 
-    rgb, geo = decode_capture_bulk(MODEL_8100, analysis, dpi=1200, planar=False)
+    rgb, geo = decode_capture_bulk(MODEL_7400, analysis, dpi=1200, planar=False)
     assert rgb.shape == (lines, pixels, channels)
     assert int(rgb[0, 5, 0]) == 5  # R
     assert int(rgb[0, 5, 1]) == 0x10
@@ -131,11 +131,11 @@ def test_analyze_usbpcap_registers_and_bulk(tmp_path: Path):
     assert geo.pixels == 16
 
     # Planar layout of the same bytes looks different
-    rgb_p, _ = decode_capture_bulk(MODEL_8100, analysis, dpi=1200, planar=True)
+    rgb_p, _ = decode_capture_bulk(MODEL_7400, analysis, dpi=1200, planar=True)
     assert rgb_p.shape == rgb.shape
     assert not np.array_equal(rgb_p, rgb)
 
-    diff = "\n".join(motor_register_diff(MODEL_8100, analysis, dpi=1200))
+    diff = "\n".join(motor_register_diff(MODEL_7400, analysis, dpi=1200))
     assert "Capture DPISET=200" in diff
     assert "Capture LINCNT=2" in diff
     assert "Capture FEEDL=100" in diff

@@ -21,7 +21,7 @@ Support is one of:
 | OpticFilm 7600i v2 | `07b3:0c3b` | GL845 | **Hardware tested** (IR capable; [notes](docs/opticfilm-7600i-v2.md)) |
 | OpticFilm 8200i | `07b3:130d` | GL845 | **Hardware tested** (IR capable; [notes](docs/opticfilm-8200i.md)) |
 | OpticFilm 135i | `07b3:1436` | GL128 | Experimental (film loader, RGB+IR in one pass; scan locked, [status](#opticfilm-135i-status), [notes](docs/gl128-model-comparison.md#11-opticfilm-135i-07b31436--capture-synthesis)) |
-| OpticFilm 8100 | `07b3:130c` | GL845 | Experimental |
+| OpticFilm 8100 | `07b3:130c` | GL845 | Experimental (capture-derived tables, no IR; scan locked, [notes](docs/opticfilm-8100.md)) |
 | OpticFilm 7500i | `07b3:0c13` | GL843 | Experimental |
 | OpticFilm 7400 (v1 / v2) | `07b3:0c3a` | GL845 / GL843 | Experimental |
 | OpticFilm 7300 | `07b3:0c12` | GL843 | Experimental |

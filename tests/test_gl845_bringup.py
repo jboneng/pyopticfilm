@@ -23,6 +23,19 @@ def test_hardware_steps_require_explicit_unlock(step):
         main(["--model", "7600i-v2", "--steps", step])
 
 
+def test_8100_dry_run_names_target(capsys):
+    assert main(["--model", "8100", "--steps", "init,home", "--dry-run"]) == 0
+
+    output = capsys.readouterr().out
+    assert "GL845 OpticFilm 8100" in output
+    assert "1. init" in output
+
+
+def test_8100_hardware_steps_require_explicit_unlock():
+    with pytest.raises(SystemExit, match="ASIC init, motor, and image steps need --allow-unvalidated"):
+        main(["--model", "8100", "--steps", "home"])
+
+
 def test_8200i_remains_default_target(capsys):
     assert main(["--steps", "open,status", "--dry-run"]) == 0
 

@@ -9,9 +9,10 @@ from pyopticfilm.asic.gl845 import Gl845
 from pyopticfilm.device.model_7200 import MODEL_7200
 from pyopticfilm.device.model_7200i import MODEL_7200_V2, MODEL_7200I
 from pyopticfilm.device.model_7300 import MODEL_7300, MODEL_7400_V1
-from pyopticfilm.device.model_7400 import MODEL_7400, MODEL_8100
+from pyopticfilm.device.model_7400 import MODEL_7400
 from pyopticfilm.device.model_7500i import MODEL_7500I
 from pyopticfilm.device.model_7600i_v1 import MODEL_7600I_V1
+from pyopticfilm.device.model_8100 import MODEL_8100
 from pyopticfilm.device.model_8200i import MODEL_8200I
 from pyopticfilm.device.select import (
     KNOWN_MODELS,

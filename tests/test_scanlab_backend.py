@@ -7,7 +7,7 @@ from unittest.mock import MagicMock
 
 import pytest
 
-from pyopticfilm.device.model_7400 import MODEL_8100
+from pyopticfilm.device.model_8100 import MODEL_8100
 from pyopticfilm.device.model_8200i import MODEL_8200I
 from pyopticfilm.device.model_8200i_se import MODEL_8200I_SE
 from pyopticfilm.device.select import KNOWN_MODELS
@@ -226,7 +226,7 @@ def test_format_scan_window_log_includes_geometry():
 
 
 def test_lab_non_se_prescan_uses_short_area():
-    kwargs = lab_scan_kwargs(MODEL_8100, dpi=600, kind="prescan", crop_norm=None)
+    kwargs = lab_scan_kwargs(MODEL_8100, dpi=900, kind="prescan", crop_norm=None)
     assert "geometry" not in kwargs
     area = kwargs["area"]
     assert area is not None
@@ -246,7 +246,7 @@ def test_lab_non_se_uncropped_scan_clamps_not_full_ta():
 def test_lab_non_se_tall_crop_is_clamped():
     kwargs = lab_scan_kwargs(
         MODEL_8100,
-        dpi=1200,
+        dpi=1800,
         kind="scan",
         crop_norm=(0.0, 0.0, 1.0, 1.0),
     )
@@ -257,7 +257,7 @@ def test_lab_non_se_tall_crop_is_clamped():
 
 def test_lab_scan_needs_motor_warning_high_ppi():
     assert lab_scan_needs_motor_warning(MODEL_8100, dpi=3600, crop_norm=None) is True
-    assert lab_scan_needs_motor_warning(MODEL_8100, dpi=600, crop_norm=None) is False
+    assert lab_scan_needs_motor_warning(MODEL_8100, dpi=900, crop_norm=None) is False
     assert lab_scan_needs_motor_warning(MODEL_8200I_SE, dpi=3600, crop_norm=None) is False
 
 

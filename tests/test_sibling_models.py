@@ -6,7 +6,8 @@ from __future__ import annotations
 from pyopticfilm.asic.gl845 import Gl845
 from pyopticfilm.device.model_7200 import MODEL_7200
 from pyopticfilm.device.model_7200i import MODEL_7200I
-from pyopticfilm.device.model_7400 import MODEL_7400, MODEL_8100
+from pyopticfilm.device.model_7400 import MODEL_7400
+from pyopticfilm.device.model_8100 import MODEL_8100
 from pyopticfilm.device.model_8200i import MODEL_8200I
 from pyopticfilm.device.select import MODEL_7600I_V2, create_asic
 from pyopticfilm.scan.session import create_session

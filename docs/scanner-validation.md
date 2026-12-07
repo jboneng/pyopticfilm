@@ -180,7 +180,7 @@ fixture drift is explainable.
 Parser coverage is exercised in CI against
 `tests/data/sane_debug_sample.log` (a canned snippet, not a full scan).
 
-### Lab bring-up (GL845 8200i / 7600i v2)
+### Lab bring-up (GL845 8200i / 7600i v2 / 8100)
 
 ```bash
 uv run python tools/bringup_gl845_8200i.py --dry-run
@@ -223,6 +223,15 @@ Hardware-tested (`scan_ready=True`; lock oracles in
 full-frame colour at 900, 1800, 3600 and 7200 dpi, colour + infrared at 1800 dpi,
 home/park, and cancel. Multi-exposure has not been run on this model. Details and
 open work are in [opticfilm-8200i.md](opticfilm-8200i.md).
+
+### 8100 bring-up status
+
+Not hardware-tested (`scan_ready=False`). `MODEL_8100` (`07b3:130c`,
+`bcdDevice=0x0605`) is a leaf of its own, built from SilverFast captures of a
+real unit ([issue #184](https://github.com/jboneng/pyopticfilm/issues/184)).
+Its scans are register-identical to the 8200i's apart from the frame size. Run
+the lab tool with `--model 8100`; captures, values and open questions are in
+[opticfilm-8100.md](opticfilm-8100.md).
 
 ### 7600i v2 bring-up status
 

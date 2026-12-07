@@ -46,7 +46,7 @@ PID_OPTICFILM_7300 = 0x0C12
 PID_OPTICFILM_7400 = 0x0C3A  # bcd 0x0400 → 7300 tables; bcd 0x0605 → 7400-v2
 PID_OPTICFILM_7500I = 0x0C13
 PID_OPTICFILM_7600I = 0x0C3B  # bcd 0x0400 → 7600i v1; bcd 0x0605 → 7600i v2 (8200i tables)
-PID_OPTICFILM_8100 = 0x130C
+PID_OPTICFILM_8100 = 0x130C  # GL845, capture-derived tables; probe-only until hardware sign-off
 
 SUPPORTED_IDS: frozenset[tuple[int, int]] = frozenset(
     {
