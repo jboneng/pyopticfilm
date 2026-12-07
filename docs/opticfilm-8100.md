@@ -13,8 +13,9 @@ The model is `MODEL_8100` in `device/model_8100.py`, with its tables in
 path. `Model8100` is a leaf of its own: it does not subclass the 8200i or the
 7400 v2 and shares no tables with them.
 
-**Status: hardware-tested on one unit (`scan_ready=True`).** `Scanner.open()`
-and `Scanner.scan()` work as on the other scan-ready models.
+**Status: hardware-tested on one unit (`scan_ready=True`),** with lock oracles
+in `tests/model_lock/opticfilm_8100/`. `Scanner.open()` and `Scanner.scan()`
+work as on the other scan-ready models.
 
 ## Hardware test
 

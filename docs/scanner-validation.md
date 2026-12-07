@@ -226,7 +226,8 @@ open work are in [opticfilm-8200i.md](opticfilm-8200i.md).
 
 ### 8100 bring-up status
 
-Hardware-tested (`scan_ready=True`). `MODEL_8100` (`07b3:130c`,
+Hardware-tested (`scan_ready=True`; lock oracles in
+`tests/model_lock/opticfilm_8100/`). `MODEL_8100` (`07b3:130c`,
 `bcdDevice=0x0605`) is a leaf of its own, built from SilverFast captures of a
 real unit. Tested on that one unit by an external tester, recorded in
 [issue #184](https://github.com/jboneng/pyopticfilm/issues/184): calibration,
