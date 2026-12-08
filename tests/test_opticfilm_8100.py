@@ -68,6 +68,19 @@ def _motor_starts(writes) -> list[dict[int, int]]:
     return starts
 
 
+def _slope_uploads(usb) -> dict[int, bytes]:
+    """Last table written to each AHB address."""
+    uploads = {}
+    preamble = None
+    for txn in usb.transactions:
+        if txn.operation == "control_write" and txn.value == 0x82:
+            preamble = int.from_bytes(txn.data[:4], "little")
+        elif txn.operation == "bulk_write" and preamble is not None:
+            uploads[preamble] = txn.data
+            preamble = None
+    return uploads
+
+
 def test_identity_and_routing():
     assert model_for_device(PID_OPTICFILM_8100, 0x0605) is MODEL_8100
     assert MODEL_8100 in KNOWN_MODELS
@@ -117,6 +130,60 @@ def test_motor_registers_match_capture(dpi, capture):
         assert regs[addr] == vendor[f"0x{addr:02x}"], hex(addr)
 
 
+@pytest.mark.parametrize(("dpi", "capture"), CAPTURED)
+def test_line_select_matches_capture(dpi, capture):
+    regs, _geo = _setup(dpi)
+    vendor = _image_pass(capture)["regs"]
+    assert regs[0x1E] & 0x0F == vendor["0x1e"] & 0x0F == MODEL_8100.line_select_by_dpi[dpi]
+
+
+def test_line_select_is_off_at_900_dpi():
+    regs, _geo = _setup(900)
+    assert regs[0x1E] & 0x0F == 0
+
+
+@pytest.mark.parametrize(("dpi", "cruise"), [(900, 875), (1800, 1750), (3600, 7000), (7200, 21000)])
+def test_scan_motor_table_is_slower_by_the_line_select(dpi, cruise):
+    # One line every (line select + 1) exposure periods: the quarter-step time
+    # is LPERIOD * (line select + 1) * dpi / 3600 / 4.
+    usb = MockScannerTransport()
+    asic = create_asic(GenesysUsbProtocol(usb), MODEL_8100)
+    asic.init()
+    create_session(asic, MODEL_8100)._configure(compute_geometry(dpi, model=MODEL_8100))
+    uploads = _slope_uploads(usb)
+    table = uploads[0x10000000]
+    assert int.from_bytes(table[-2:], "little") == cruise
+    assert cruise == 14000 * (MODEL_8100.line_select_by_dpi[dpi] + 1) * dpi // 3600 // 4
+    assert uploads[0x10004000] == uploads[0x10008000] == table
+
+
+def test_motor_off_capture_clears_the_line_select():
+    usb = MockScannerTransport()
+    asic = create_asic(GenesysUsbProtocol(usb), MODEL_8100)
+    asic.init()
+    session = create_session(asic, MODEL_8100)
+    session._lamp_requested = False
+    session._configure(compute_geometry(7200, model=MODEL_8100))
+    assert usb.registers[0x1E] & 0x0F == 2
+    session._hold_motor_off()
+    assert usb.registers[0x1E] & 0x0F == 0
+    assert usb.registers[0x02] == 0x00
+
+
+def test_image_memory_matches_capture():
+    usb = MockScannerTransport()
+    asic = create_asic(GenesysUsbProtocol(usb), MODEL_8100)
+    asic.init()
+    vendor = _image_pass("8100_scan_7200dpi.pcapng")["regs"]
+    # Boot value, then ENBDRAM off and on, as in the cold-start capture.
+    assert [value for addr, value in _register_writes(usb) if addr == 0x0B] == [0x4C, 0x44, 0x4C]
+    assert vendor["0x0b"] == 0x4C
+    layout = {0xE2: 0x0B, 0xE4: 0x0B, 0xE6: 0x15, 0xE8: 0x15, 0xEA: 0x20, 0xEC: 0x20}
+    layout |= {0xEE: 0x2A, 0xF0: 0x2A, 0xF2: 0x35, 0xF4: 0x35, 0xF6: 0x3F}
+    for addr, value in layout.items():
+        assert usb.registers[addr] == value, hex(addr)
+
+
 def test_fast_feed_writes_the_captured_motor_setup():
     usb = MockScannerTransport()
     asic = create_asic(GenesysUsbProtocol(usb), MODEL_8100)
@@ -132,14 +199,7 @@ def test_fast_feed_writes_the_captured_motor_setup():
             continue
         assert feed[addr] == value, name
 
-    uploads = {}
-    preamble = None
-    for txn in usb.transactions:
-        if txn.operation == "control_write" and txn.value == 0x82:
-            preamble = int.from_bytes(txn.data[:4], "little")
-        elif txn.operation == "bulk_write" and preamble is not None:
-            uploads[preamble] = txn.data
-            preamble = None
+    uploads = _slope_uploads(usb)
     start = b"".join(v.to_bytes(2, "little") for v in vendor["scan_slot_table"])
     fast = b"".join(v.to_bytes(2, "little") for v in REFERENCE["fast_table"])
     assert uploads[0x10000000] == uploads[0x10004000] == uploads[0x10008000] == start

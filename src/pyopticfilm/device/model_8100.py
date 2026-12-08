@@ -33,6 +33,16 @@ change to the 8200i cannot reach the 8100. Every value below is declared here.
     same ladder. The SANE 7400 ladder (600 / 1200 / 2400) this model used
     before is not what SilverFast programs.
 
+**Line select and image memory**
+    SilverFast slows the carriage as resolution rises: the image pass has
+    ``0x1E`` line select 0 / 1 / 2 at 1800 / 3600 / 7200 dpi, and reads
+    2.8 / 2.8 / 2.0 MB/s. Without it a 7200 dpi pass produces 10.9 MB/s, which
+    is all the tester's USB link carried; whenever the host fell behind, the
+    scanner's buffer filled and the carriage stopped and restarted (heard as
+    pauses and a periodic grinding noise, issue #184). SilverFast also declares
+    a larger image memory (``0x0B = 0x4C``, layout ``0xE2``–``0xF6`` up to
+    ``0x3F``) than the SANE GL846 table this model had.
+
 **Not captured on the 8100**
     900 dpi and multi-exposure. Their values are the 8200i's; both ran on the
     8100 in the hardware test.
@@ -82,7 +92,17 @@ _LPERIOD_8100: dict[tuple[str, int], int] = {
 assert set(_REGISTER_DPISET_8100) == set(RESOLUTIONS_8100)
 assert set(_OUTPUT_PIXEL_OFFSET_8100) == set(RESOLUTIONS_8100)
 assert set(_STAGGER_Y_8100) == set(RESOLUTIONS_8100)
+#: Line select (``0x1E`` low nibble) of the image pass in the captures. One
+#: line is output every ``n + 1`` exposure periods and the carriage moves that
+#: much slower, so the data rate stays below what USB carries.
+_LINE_SELECT_8100: dict[int, int] = {
+    900: 0,  # filled (no capture)
+    1800: 0,  # measured
+    3600: 1,  # measured
+    7200: 2,  # measured
+}
 assert {dpi for _method, dpi in _LPERIOD_8100} == set(RESOLUTIONS_8100)
+assert set(_LINE_SELECT_8100) == set(RESOLUTIONS_8100)
 
 #: Computed scan slope (SANE profile) with SilverFast's fast / home table,
 #: motor registers and fast-feed setup from the 8100 captures.
@@ -151,6 +171,12 @@ class Model8100:
     lperiod_by_dpi: Mapping[tuple[str, int], int] = field(
         default_factory=lambda: dict(_LPERIOD_8100)
     )
+    #: Line select per resolution for captures that move the carriage.
+    line_select_by_dpi: Mapping[int, int] = field(
+        default_factory=lambda: dict(_LINE_SELECT_8100)
+    )
+    #: SilverFast clears and sets ENBDRAM (``0x0B`` bit 3) after the boot table.
+    boot_dram_toggle: bool = True
     #: LED settle after the lamp turns on before an image capture (s).
     lamp_settle_s: float = 0.5
     #: White strip on the open light path, measured from home (mm). SilverFast

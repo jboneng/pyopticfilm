@@ -50,7 +50,7 @@ def _motor_starts(usb):
     [
         (900, 256, 10544, 5787, 16133),
         (1800, 260, 10500, 11520, 16148),
-        (3600, 260, 10532, 23112, 16152),
+        (3600, 260, 10532, 23112, 16153),
         (7200, 261, 10549, 46296, 16153),
     ],
 )
@@ -81,7 +81,7 @@ def test_sensor_and_motor_registers():
 
 @pytest.mark.parametrize(
     ("dpi", "image_feedl"),
-    [(900, 1577), (1800, 1592), (3600, 1596), (7200, 1597)],
+    [(900, 1577), (1800, 1592), (3600, 1597), (7200, 1597)],
 )
 def test_fast_feed_then_image_pass(dpi, image_feedl):
     # Fast feed of 3639 steps (FEEDL 14556), then the image pass feeds the

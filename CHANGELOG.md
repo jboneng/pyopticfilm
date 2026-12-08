@@ -8,8 +8,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
-- **OpticFilm 8100** (`07b3:130c`, GL845, no infrared) is hardware-tested and can scan (`scan_ready=True`). One unit ran calibration, full-frame colour at 900, 1800, 3600 and 7200 dpi, a 3600 dpi crop, multi-exposure at 1800 dpi, and home/park ([#184](https://github.com/jboneng/pyopticfilm/issues/184)). The full-frame 7200 dpi scan had three short motor pauses with no visible effect on the image. Cancel has not been run on this model. Details are in [docs/opticfilm-8100.md](docs/opticfilm-8100.md).
+- **OpticFilm 8100** (`07b3:130c`, GL845, no infrared) is hardware-tested and can scan (`scan_ready=True`). One unit ran calibration, full-frame colour at 900, 1800, 3600 and 7200 dpi, a 3600 dpi crop, multi-exposure at 1800 dpi, and home/park ([#184](https://github.com/jboneng/pyopticfilm/issues/184)). The full-frame 7200 dpi scan had three short motor pauses with no visible effect on the image (see Fixed). Cancel has not been run on this model. Details are in [docs/opticfilm-8100.md](docs/opticfilm-8100.md).
 - **`tools/bringup_gl845_8200i.py --model 8100`** runs the lab bring-up steps on the GL845 OpticFilm 8100.
+
+### Fixed
+
+- **OpticFilm 8100 motor pauses and grinding noise at 7200 dpi** ([#184](https://github.com/jboneng/pyopticfilm/issues/184)). A 7200 dpi pass produced 10.9 MB/s, all the tester's USB link carried, so the scanner's buffer filled and the carriage stopped and restarted. The 8100 now slows the carriage as SilverFast does, with line select (`0x1E`) 1 at 3600 dpi and 2 at 7200 dpi and a matching scan motor table, and uses SilverFast's larger image memory (`0x0B = 0x4C` and its memory layout). Exposure and image size are unchanged. A 7200 dpi full frame takes about two minutes instead of 40 seconds, and a 3600 dpi one about 40 seconds instead of 20. Not yet run on hardware.
 
 ### Changed
 

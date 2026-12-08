@@ -69,6 +69,61 @@ The 8100 therefore uses the same settings that were hardware-tested on the
 - **Calibration:** white strip 1.5 mm from home, 1024-line dark, gain search
   to a 60000 white target.
 - **Sensor sampling:** `0x58` / `0x59` = `0x2A` / `0x72`.
+- **Line select:** `0x1E` low nibble 0 / 0 / 1 / 2 at 900 / 1800 / 3600 /
+  7200 dpi, with a scan motor table that much slower (see below).
+- **Image memory:** `0x0B = 0x4C` and SilverFast's memory layout (`0xE2`–`0xF6`
+  up to `0x3F`), with ENBDRAM cleared and set after the boot table.
+
+## Carriage speed and data rate
+
+The first hardware runs used line select 0 at every resolution. A 7200 dpi
+pass then produced 10.9 MB/s, which is all the tester's USB link carried.
+Whenever the host fell behind, the scanner's buffer filled and the carriage
+stopped and restarted: three pauses in a full frame from the lab tool, and a
+periodic grinding noise in Scan Lab, which reads more slowly.
+
+SilverFast avoids this by slowing the carriage as resolution rises:
+
+| | SilverFast line select | SilverFast data rate | Line select 0 |
+|---|---|---|---|
+| 1800 dpi | 0 | 2.8 MB/s | 2.7 MB/s |
+| 3600 dpi | 1 | 2.8 MB/s | 5.5 MB/s |
+| 7200 dpi | 2 | 2.0 MB/s | 10.9 MB/s |
+
+With line select `n` the scanner outputs one line every `n + 1` exposure
+periods. The exposure is unchanged; the scan motor table is `n + 1` times
+slower so the lines stay the same distance apart. The 8100 now uses
+SilverFast's values for every capture that moves the carriage (image pass and
+white strip). Dark frames, taken with motor power off, keep line select 0.
+
+Expected with the new values: about 2.7 MB/s at 3600 dpi and 3.7 MB/s at
+7200 dpi, and a 7200 dpi full frame of about two minutes instead of 40
+seconds. SilverFast's 7200 dpi pass is slower still (about four minutes),
+because it also takes two motor steps per line on a 42000 table.
+
+**Not yet run on hardware.** The hardware test above used line select 0 and
+the smaller image memory.
+
+### Buffer-full registers
+
+Meanings are from the GL841 datasheet (v1.7), the documented older member of
+this ASIC family; the GL845 has no public datasheet.
+
+| Register | Meaning | SilverFast (image pass) | Driver |
+|---|---|---|---|
+| `0x1E` LINESEL | Dummy lines between output lines, "to reduce scanner stop and wait events (buffer full)" | 0 / 1 / 2 | Same |
+| `0x35`–`0x37` MAXWD | The buffer counts as full when less than this is free; the carriage then stops and backs up | 5.9 / 3.5 / 2.1 lines | 6 lines |
+| `0x20` BUFSEL | "Buffer condition", unit 4k words, compared with MAXWD to move forward again | 6 / 16 / 54 | 85 |
+| `0x21` STEPNO, `0x24` FASTNO | Acceleration steps of the forward and backward scan tables | 2 / 2 / 1 | Length of the driver's table |
+| `0x22` FWDSTEP, `0x23` BWDSTEP | Steps taken forward and backward around a buffer-full stop | 1 | Half the table length, less one |
+| `0x1F` SCANFED | Steps on the scan table before scanning in a two-table feed, which the driver does not use | 0 | 1 |
+
+These are left as they are. STEPNO, FASTNO, FWDSTEP and BWDSTEP describe the
+motor table in use: SilverFast's tables are flat (one speed), the driver's
+have an acceleration ramp, so SilverFast's counts would be wrong for the
+driver's tables. MAXWD and BUFSEL are thresholds, and the driver's are the
+more cautious ones. With the larger image memory (about 4M words instead of
+1M, going by the layout addresses) they are a small part of the buffer.
 
 ## Not captured on the 8100
 
@@ -94,10 +149,14 @@ uv run python tools/bringup_gl845_8200i.py --model 8100 \
 
 ## Open questions
 
-- **Pauses at 7200 dpi.** The tester heard three short motor pauses during
-  the full-frame 7200 dpi scan; the image was not visibly affected. The likely
-  cause is the scanner's buffer filling faster than USB drains it. Not yet
-  investigated.
+- **7200 dpi line time in SilverFast.** Its 7200 dpi image pass outputs a
+  line every six exposure periods with line select 2 and a 42000 motor table;
+  three periods would be expected. The driver uses line select 2 with a table
+  that gives three. Line select 5 with a 42000 table would reproduce
+  SilverFast's speed at twice the scan time.
+- **Noise at the end of calibration steps.** The tester heard the grinding
+  noise there too at 7200 dpi. The white strip now runs with the line select;
+  whether the reverse home seek after each strip contributes is not known.
 - **Lamp with `lamp_on` alone.** With the earlier SANE 7400 tables the lamp
   stayed dark after `init` and `lamp_on`, although the ASIC reported it on
   (`0x03 = 0xBF`, status `0x41` lamp bit set). With the current tables the
