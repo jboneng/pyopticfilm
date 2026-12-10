@@ -38,6 +38,7 @@ from tools.scanlab.backend import (
     lab_scan_kwargs,
     lab_scan_needs_motor_warning,
     list_lab_targets,
+    multi_exposure_allowed_at,
     multi_pass_allowed_at,
     nonse_safe_y_fraction,
     resolve_ir_pass_and_n_passes,
@@ -461,18 +462,23 @@ class ScanLabWindow(QMainWindow):
         return target is not None and getattr(target.model, "asic", "") == "GL128"
 
     def _sync_pass_modes(self, *, busy: bool = False) -> None:
-        """Enable ME / Multi-Pass on GL128 where the model allows the current PPI."""
+        """Enable ME and Multi-Pass where the model allows them at the current PPI.
+
+        Multi-Pass is GL128 only. ME is also offered on other models that
+        declare it (GL845 8200i, 7600i v2, 8100).
+        """
         target = self._current_target()
-        allowed = (
-            not busy
-            and target is not None
-            and self._is_gl128()
-            and multi_pass_allowed_at(target.model, self._default_dpi())
+        ready = not busy and target is not None
+        allowed = ready and self._is_gl128() and multi_pass_allowed_at(
+            target.model, self._default_dpi()
         )
-        if not allowed and not busy:
-            self.me_pass.setChecked(False)
-            self.n_passes.setValue(1)
-        self.me_pass.setEnabled(allowed)
+        me_allowed = ready and multi_exposure_allowed_at(target.model, self._default_dpi())
+        if not busy:
+            if not me_allowed:
+                self.me_pass.setChecked(False)
+            if not allowed:
+                self.n_passes.setValue(1)
+        self.me_pass.setEnabled(me_allowed)
         self.n_passes.setEnabled(allowed and not self.ir_pass.isChecked())
         self._sync_manual_exposure_enabled(busy=busy)
         if not busy:
@@ -584,7 +590,8 @@ class ScanLabWindow(QMainWindow):
         The fixed-long toggle is ME-only too, so it follows the same rule.
         """
         me_active = self.me_pass.isEnabled() and self.me_pass.isChecked()
-        self.me_fixed_long.setEnabled(me_active)
+        # The fixed long exposure is a GL128 mode; other models are always adaptive.
+        self.me_fixed_long.setEnabled(me_active and self._is_gl128())
         self.single_pass_exposure.setEnabled(not busy and self._is_gl128() and not me_active)
         self.me_short_exposure.setEnabled(me_active)
         self.me_long_exposure.setEnabled(me_active)

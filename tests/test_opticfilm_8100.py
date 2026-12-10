@@ -6,6 +6,7 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
+import numpy as np
 import pytest
 from scanners.fake_usb import FakeUsbTransport
 from scanners.trace_compare import extract_register_writes
@@ -17,6 +18,7 @@ from pyopticfilm.device.model_8100 import MODEL_8100, Model8100
 from pyopticfilm.device.model_8200i import MODEL_8200I, Model8200i
 from pyopticfilm.device.select import KNOWN_MODELS, create_asic, model_for_device
 from pyopticfilm.scan.geometry import compute_geometry
+from pyopticfilm.scan.pipeline import ImagePipeline
 from pyopticfilm.scan.session import ScanSession, create_session
 from pyopticfilm.scanner import Scanner
 from pyopticfilm.usb.device import PID_OPTICFILM_8100
@@ -250,6 +252,23 @@ def test_infrared_is_refused(tmp_path):
             scanner.scan(resolution=900, mode="color", infrared=True, apply_calib=False)
     finally:
         scanner.close()
+
+
+def test_unstagger_follows_the_sensor_column():
+    # A full frame starts on an odd sensor column, so buffer column 0 takes
+    # the second entry of the (4, 0) pattern.
+    geo = compute_geometry(7200, model=MODEL_8100)
+    assert geo.stagger_y == (4, 0)
+    assert geo.pixel_startx == 261
+    assert geo.stagger_phase == 261
+
+    rows, cols = geo.lines + geo.num_staggered_lines, 8
+    raw = np.zeros((rows, cols, 3), np.uint16)
+    raw[:, :, :] = np.arange(rows, dtype=np.uint16)[:, None, None]
+    out = ImagePipeline().apply_y_stagger(raw, geo)
+    assert out.shape[0] == geo.lines
+    assert out[0, 0::2, 0].tolist() == [0, 0, 0, 0]  # odd sensor columns: no shift
+    assert out[0, 1::2, 0].tolist() == [4, 4, 4, 4]  # even sensor columns: 4 rows
 
 
 def test_sane_7400_ladder_is_not_offered():

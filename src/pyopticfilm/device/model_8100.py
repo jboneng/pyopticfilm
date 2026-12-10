@@ -159,6 +159,11 @@ class Model8100:
     stagger_y_by_dpi: Mapping[int, tuple[int, ...]] = field(
         default_factory=lambda: dict(_STAGGER_Y_8100)
     )
+    #: The pattern follows the sensor column, not the buffer column. A full
+    #: frame starts on an odd sensor column (261); with the pattern on the
+    #: buffer column the 7200 dpi scans had even and odd columns 8 rows apart
+    #: (issue #184).
+    stagger_follows_sensor_column: bool = True
     register_dpiset_by_dpi: Mapping[int, int] = field(
         default_factory=lambda: dict(_REGISTER_DPISET_8100)
     )

@@ -119,6 +119,20 @@ def multi_pass_allowed_at(model: FilmModel, dpi: int) -> bool:
     return gl128_multi_pass_allowed(model, dpi)
 
 
+def multi_exposure_allowed_at(model: FilmModel, dpi: int) -> bool:
+    """Whether the ME control may be used at ``dpi``.
+
+    GL128 follows the Multi-Pass rule. Other models offer ME where they
+    declare it (``multi_exposure_resolutions_dpi``); their long pass is always
+    adaptive and they have no Multi-Pass.
+    """
+    if getattr(model, "asic", "") == "GL128":
+        return multi_pass_allowed_at(model, dpi)
+    if not getattr(model, "supports_multi_exposure", False):
+        return False
+    return int(dpi) in tuple(getattr(model, "multi_exposure_resolutions_dpi", ()) or ())
+
+
 def nonse_safe_y_fraction(model: FilmModel) -> float:
     """Height fraction of TA used for short Lab windows."""
     y_ta = float(getattr(model, "y_size_ta_mm", 25.0) or 25.0)

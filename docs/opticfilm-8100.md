@@ -69,6 +69,12 @@ The 8100 therefore uses the same settings that were hardware-tested on the
 - **Calibration:** white strip 1.5 mm from home, 1024-line dark, gain search
   to a 60000 white target.
 - **Sensor sampling:** `0x58` / `0x59` = `0x2A` / `0x72`.
+- **CCD stagger:** even and odd columns are 4 rows apart at 7200 dpi. The
+  host correction follows the sensor column (`stagger_follows_sensor_column`):
+  a full frame starts on sensor column 261, which is odd. With the pattern on
+  the buffer column, as on the 8200i, the first hardware scans had the columns
+  about 8 rows apart (a zipper on edges). Measured on a tester crop; the
+  corrected pattern is not yet run on hardware.
 - **Line select:** `0x1E` low nibble 0 / 0 / 1 / 2 at 900 / 1800 / 3600 /
   7200 dpi, with a scan motor table that much slower (see below).
 - **Image memory:** `0x0B = 0x4C` and SilverFast's memory layout (`0xE2`–`0xF6`
