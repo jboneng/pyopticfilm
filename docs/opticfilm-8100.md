@@ -19,21 +19,33 @@ work as on the other scan-ready models.
 
 ## Hardware test
 
-Run on one 8100 by an external tester with the lab tool (macOS, Apple
-Silicon), recorded in
-[issue #184](https://github.com/jboneng/pyopticfilm/issues/184):
+Run on one 8100 by an external tester (macOS, Apple Silicon), recorded in
+[issue #184](https://github.com/jboneng/pyopticfilm/issues/184).
+
+First round, with the lab tool:
 
 | Run | Result |
 |---|---|
 | Home, small uncalibrated scan, park | Passed |
-| Calibrated full frames at 900, 1800, 3600 and 7200 dpi | Passed |
+| Calibrated full frames at 900, 1800, 3600 and 7200 dpi | Passed, with three motor pauses at 7200 dpi |
 | Calibrated 3600 dpi crop from the middle of the frame | Passed |
 | Multi-exposure, full frame at 1800 dpi | Passed |
 
 The lamp was visibly on during the scans, and the carriage was at home after
-every run.
+every run. Scan Lab scans of that build had a periodic grinding noise at
+7200 dpi, and the 7200 dpi images had a zipper pattern on edges.
 
-Not run on the 8100: cancel during a scan.
+Second round, in Scan Lab, after the line select, image memory and stagger
+changes described below:
+
+| Run | Result |
+|---|---|
+| 3600 dpi scan | Passed, 46 s including about 4 s before the scan starts |
+| 7200 dpi scan | Passed, 2 min 16 s. No pauses or grinding, and no noise at the end of the calibration steps |
+| 7200 dpi scan with the stagger correction | Passed. Edges and detail are clean, with no vertical lines |
+
+Not run on the 8100: cancel during a scan, and multi-exposure at 3600 and
+7200 dpi (where the line select applies).
 
 ## Where the values come from
 
@@ -77,7 +89,7 @@ The 8100 therefore uses the same settings that were hardware-tested on the
   (`8100_scan_7200dpi.pcapng`, window starting on even column 198) has even
   sensor columns 4.0 rows behind odd ones in all three channels. Re-running
   the correction with the sensor-column phase on the tester's 7200 dpi scan
-  leaves 0.0 rows. Not yet rescanned on hardware.
+  leaves 0.0 rows, and a new 7200 dpi scan on hardware is clean.
 - **Line select:** `0x1E` low nibble 0 / 0 / 1 / 2 at 900 / 1800 / 3600 /
   7200 dpi, with a scan motor table that much slower (see below).
 - **Image memory:** `0x0B = 0x4C` and SilverFast's memory layout (`0xE2`–`0xF6`
@@ -105,13 +117,11 @@ slower so the lines stay the same distance apart. The 8100 now uses
 SilverFast's values for every capture that moves the carriage (image pass and
 white strip). Dark frames, taken with motor power off, keep line select 0.
 
-Expected with the new values: about 2.7 MB/s at 3600 dpi and 3.7 MB/s at
-7200 dpi, and a 7200 dpi full frame of about two minutes instead of 40
-seconds. SilverFast's 7200 dpi pass is slower still (about four minutes),
-because it also takes two motor steps per line on a 42000 table.
-
-**Not yet run on hardware.** The hardware test above used line select 0 and
-the smaller image memory.
+The data rate becomes about 2.7 MB/s at 3600 dpi and 3.7 MB/s at 7200 dpi
+(calculated, not measured). On hardware the pauses and the grinding noise are
+gone, and a 7200 dpi scan takes 2 min 16 s instead of about 40 seconds for the
+image pass alone. SilverFast's 7200 dpi pass is slower still (about four
+minutes), because it also takes two motor steps per line on a 42000 table.
 
 ### Buffer-full registers
 
@@ -163,9 +173,6 @@ uv run python tools/bringup_gl845_8200i.py --model 8100 \
   three periods would be expected. The driver uses line select 2 with a table
   that gives three. Line select 5 with a 42000 table would reproduce
   SilverFast's speed at twice the scan time.
-- **Noise at the end of calibration steps.** The tester heard the grinding
-  noise there too at 7200 dpi. The white strip now runs with the line select;
-  whether the reverse home seek after each strip contributes is not known.
 - **Lamp with `lamp_on` alone.** With the earlier SANE 7400 tables the lamp
   stayed dark after `init` and `lamp_on`, although the ASIC reported it on
   (`0x03 = 0xBF`, status `0x41` lamp bit set). With the current tables the
@@ -177,5 +184,5 @@ uv run python tools/bringup_gl845_8200i.py --model 8100 \
   SilverFast scan of the same frame.
 - **Boot table.** The driver boots with the SANE GL846 table. SilverFast's own
   cold-start table (`8100_cold_start.pcapng`) differs in several registers
-  (for example `0x0B = 0x4C`, `0x1E = 0x10`, `0x80 = 0x00`); the scan-time
+  (for example `0x1E = 0x10`, `0x80 = 0x00`); the scan-time
   values it programs afterwards are the ones compared above.
