@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""OpticFilm 7400 v2 / 8100 (GL845) tables from SANE genesys."""
+"""OpticFilm 7400 v2 (GL845) tables from SANE genesys."""
 
 from __future__ import annotations
 
@@ -134,8 +134,3 @@ class Model7400:
 
 
 MODEL_7400 = Model7400()
-MODEL_8100 = Model7400(
-    name="plustek-opticfilm-8100",
-    model="OpticFilm 8100",
-    usb_product_id=0x130C,
-)

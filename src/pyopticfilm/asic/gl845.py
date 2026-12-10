@@ -115,6 +115,11 @@ class Gl845:
         pairs = sorted(regs.items())
         self.protocol.write_registers(pairs)
         self._reg_cache = dict(regs)
+        if getattr(self.model, "boot_dram_toggle", False):
+            # SilverFast restarts the image memory: ENBDRAM off, then on.
+            reg0b = regs.get(0x0B, 0)
+            self.protocol.write_register(0x0B, reg0b & ~0x08)
+            self.protocol.write_register(0x0B, reg0b)
 
         # Clocks (8200i / 7400 path)
         self.protocol.write_0x8c(0x10, 0x0C)

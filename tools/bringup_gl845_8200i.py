@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""Lab bring-up for GL845 OpticFilm 8200i / 7600i v2 — temporary unlock, does not flip scan_ready.
+"""Lab bring-up for GL845 OpticFilm 8200i / 7600i v2 / 8100 — temporary unlock, does not flip scan_ready.
 
 Run only with the scanner on the bench and a hand near the power switch for
 home/motor steps. Public ``scan_ready`` stays False until this sequence
@@ -12,6 +12,8 @@ Usage (from repo root)::
     uv run python tools/bringup_gl845_8200i.py --model 7600i-v2 --steps open,status
     uv run python tools/bringup_gl845_8200i.py --model 7600i-v2 \\
         --allow-unvalidated --steps init,home,tiny,park
+    uv run python tools/bringup_gl845_8200i.py --model 8100 \\
+        --allow-unvalidated --steps init,home --log bringup_8100.log
 
 ``--allow-unvalidated`` is required for ASIC init, motor, and image steps (lab unlock only).
 """
@@ -42,6 +44,7 @@ STEPS = (
 TARGET_MODELS = {
     "8200i": ("plustek-opticfilm-8200i", "OpticFilm 8200i"),
     "7600i-v2": ("plustek-opticfilm-7600i-v2", "OpticFilm 7600i (v2)"),
+    "8100": ("plustek-opticfilm-8100", "OpticFilm 8100"),
 }
 
 
@@ -150,6 +153,7 @@ def main(argv: list[str] | None = None) -> int:
     if args.dry_run:
         return 0
 
+    from pyopticfilm.device.model_8100 import MODEL_8100
     from pyopticfilm.device.model_8200i import MODEL_8200I
     from pyopticfilm.device.select import MODEL_7600I_V2
     from pyopticfilm.scanner import Scanner
@@ -169,6 +173,7 @@ def main(argv: list[str] | None = None) -> int:
     target_model = {
         "8200i": MODEL_8200I,
         "7600i-v2": MODEL_7600I_V2,
+        "8100": MODEL_8100,
     }[args.model]
     if target_model.scan_ready:
         print(f"Note: {target_model.name}.scan_ready is already True.")

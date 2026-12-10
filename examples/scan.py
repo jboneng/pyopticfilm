@@ -101,7 +101,8 @@ def main() -> int:
         print(
             f"{model.model} is not scan-ready in this release; "
             "only the OpticFilm 8200i SE, OpticFilm 8100 (V2), "
-            "OpticFilm 8300i SE, and OpticFilm 7600i v1 and v2 can scan.",
+            "OpticFilm 8300i SE, OpticFilm 7600i v1 and v2, OpticFilm 8200i, "
+            "and OpticFilm 8100 can scan.",
             file=sys.stderr,
         )
         return 1

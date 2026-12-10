@@ -7,7 +7,7 @@ from unittest.mock import MagicMock
 
 import pytest
 
-from pyopticfilm.device.model_7400 import MODEL_8100
+from pyopticfilm.device.model_7400 import MODEL_7400
 from pyopticfilm.device.model_8200i import MODEL_8200I
 from pyopticfilm.device.model_8200i_se import MODEL_8200I_SE
 from pyopticfilm.device.select import KNOWN_MODELS
@@ -93,7 +93,7 @@ def test_with_hw_override_sets_flag():
 
 def test_device_banner_override_vs_locked():
     locked = with_mock_mode(
-        LabTarget(label="x", model=MODEL_8100, device_id="id"),
+        LabTarget(label="x", model=MODEL_7400, device_id="id"),
         False,
     )
     text = device_banner(locked)
@@ -148,7 +148,7 @@ def test_apply_lab_decode_layout_sets_planar():
     scanner = MagicMock()
     asic = MagicMock()
     scanner._asic = asic
-    target = with_usb_planar(LabTarget(label="x", model=MODEL_8100), True)
+    target = with_usb_planar(LabTarget(label="x", model=MODEL_7400), True)
     apply_lab_decode_layout(scanner, target)
     assert asic.usb_planar_rgb is True
     apply_lab_decode_layout(scanner, with_usb_planar(target, False))
@@ -226,38 +226,38 @@ def test_format_scan_window_log_includes_geometry():
 
 
 def test_lab_non_se_prescan_uses_short_area():
-    kwargs = lab_scan_kwargs(MODEL_8100, dpi=600, kind="prescan", crop_norm=None)
+    kwargs = lab_scan_kwargs(MODEL_7400, dpi=600, kind="prescan", crop_norm=None)
     assert "geometry" not in kwargs
     area = kwargs["area"]
     assert area is not None
     x1, y1, x2, y2 = area
     assert x1 == 0.0 and x2 == 1.0
-    assert y2 - y1 <= nonse_safe_y_fraction(MODEL_8100) + 1e-9
-    assert area == nonse_safe_area(MODEL_8100)
+    assert y2 - y1 <= nonse_safe_y_fraction(MODEL_7400) + 1e-9
+    assert area == nonse_safe_area(MODEL_7400)
 
 
 def test_lab_non_se_uncropped_scan_clamps_not_full_ta():
-    kwargs = lab_scan_kwargs(MODEL_8100, dpi=3600, kind="scan", crop_norm=None)
+    kwargs = lab_scan_kwargs(MODEL_7400, dpi=3600, kind="scan", crop_norm=None)
     area = kwargs["area"]
     assert area is not None
-    assert (area[3] - area[1]) <= nonse_safe_y_fraction(MODEL_8100) + 1e-9
+    assert (area[3] - area[1]) <= nonse_safe_y_fraction(MODEL_7400) + 1e-9
 
 
 def test_lab_non_se_tall_crop_is_clamped():
     kwargs = lab_scan_kwargs(
-        MODEL_8100,
+        MODEL_7400,
         dpi=1200,
         kind="scan",
         crop_norm=(0.0, 0.0, 1.0, 1.0),
     )
     area = kwargs["area"]
     assert area is not None
-    assert (area[3] - area[1]) <= nonse_safe_y_fraction(MODEL_8100) + 1e-9
+    assert (area[3] - area[1]) <= nonse_safe_y_fraction(MODEL_7400) + 1e-9
 
 
 def test_lab_scan_needs_motor_warning_high_ppi():
-    assert lab_scan_needs_motor_warning(MODEL_8100, dpi=3600, crop_norm=None) is True
-    assert lab_scan_needs_motor_warning(MODEL_8100, dpi=600, crop_norm=None) is False
+    assert lab_scan_needs_motor_warning(MODEL_7400, dpi=3600, crop_norm=None) is True
+    assert lab_scan_needs_motor_warning(MODEL_7400, dpi=600, crop_norm=None) is False
     assert lab_scan_needs_motor_warning(MODEL_8200I_SE, dpi=3600, crop_norm=None) is False
 
 

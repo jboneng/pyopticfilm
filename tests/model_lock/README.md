@@ -12,6 +12,7 @@ Current lock folders:
 - [`opticfilm_7600i_v1/`](opticfilm_7600i_v1/) — OpticFilm 7600i v1 (`07b3:0c3b`, bcdDevice 4.00)
 - [`opticfilm_7600i_v2/`](opticfilm_7600i_v2/) — OpticFilm 7600i v2 (`07b3:0c3b`, bcdDevice 6.05)
 - [`opticfilm_8200i/`](opticfilm_8200i/) — OpticFilm 8200i (`07b3:130d`)
+- [`opticfilm_8100/`](opticfilm_8100/) — OpticFilm 8100 (`07b3:130c`)
 
 - Add a sibling folder only when that model is hardware-validated and the
   maintainer asks for a lock.

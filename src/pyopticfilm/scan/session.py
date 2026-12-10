@@ -809,6 +809,10 @@ class ScanSession:
         cache = self.asic._reg_cache
         cache[0x02] = 0x00
         proto.write_register(0x02, 0x00)
+        if cache.get(0x1E, 0) & 0x0F:
+            # Nothing moves, so the line select that slows the carriage is not needed.
+            cache[0x1E] &= 0xF0
+            proto.write_register(0x1E, cache[0x1E])
         proto.write_u24(0x3D, 1)
         self._set24(cache, 0x3D, 1)
         self._feedl = 1
@@ -956,7 +960,14 @@ class ScanSession:
         self._set16(cache, 0x30, geometry.pixel_startx)
         self._set16(cache, 0x32, geometry.pixel_endx)
         self._set16(cache, 0x38, lperiod)
-        self._lperiod = int(geometry.exposure_lperiod)
+        # Line select: one line is output every ``line_select + 1`` exposure
+        # periods, and the motor table below is that much slower.
+        line_select = 0
+        if not home_seek:
+            by_dpi = getattr(self.model, "line_select_by_dpi", None) or {}
+            line_select = int(by_dpi.get(geometry.resolution, 0)) & 0x0F
+        line_period = int(geometry.exposure_lperiod) * (line_select + 1)
+        self._lperiod = line_period
         cache[0x34] = geometry.dummy_pixel
         maxwd = maxwd_register_value(
             self.model, line_bytes=geometry.line_bytes, channels=geometry.channels
@@ -968,7 +979,7 @@ class ScanSession:
         mp = self.model.motor_profile
         scan_slope = create_scan_slope_table(
             ydpi=geometry.resolution,
-            exposure=int(geometry.exposure_lperiod),
+            exposure=line_period,
             base_ydpi=self.model.motor_base_ydpi,
             step_multiplier=step_mult,
             profile=mp,
@@ -1006,7 +1017,7 @@ class ScanSession:
         cache[0x23] = min_restep & 0xFF
 
         ccdlmt = (cache.get(0x0C, 0) & 0x0F) + 1
-        exposure_mod = int(geometry.exposure_lperiod) * ccdlmt * tgtime
+        exposure_mod = line_period * ccdlmt * tgtime
         z1, z2 = calculate_zmod(
             exposure_time=exposure_mod,
             slope_table=scan_slope.table,
@@ -1018,7 +1029,7 @@ class ScanSession:
         self._set24(cache, 0x60, (z1 & 0xFFFF) | (step_sel << 16))
         self._set24(cache, 0x63, (z2 & 0xFFFF) | (step_sel << 16))
 
-        cache[0x1E] = (cache.get(0x1E, 0xF0) & 0xF0) | 0x00
+        cache[0x1E] = (cache.get(0x1E, 0xF0) & 0xF0) | line_select
         cache[0x67] = 0x7F
         cache[0x68] = 0x7F
 
@@ -1047,7 +1058,7 @@ class ScanSession:
         self._feedl = feedl
         logger.info(
             "configured asic=%s dpiset=%d str=%d end=%d lperiod=%d maxwd=%d "
-            "lincnt=%d feedl=%d slopes=%d",
+            "lincnt=%d feedl=%d slopes=%d line_select=%d",
             getattr(self.model, "asic", "?"),
             geometry.register_dpiset,
             geometry.pixel_startx,
@@ -1057,6 +1068,7 @@ class ScanSession:
             geometry.lincnt_register,
             feedl,
             len(scan_slope.table),
+            line_select,
         )
 
     @staticmethod

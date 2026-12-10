@@ -17,6 +17,7 @@ _LOCK_FOLDERS = {
     "plustek-opticfilm-7600i-v1": "opticfilm_7600i_v1",
     "plustek-opticfilm-7600i-v2": "opticfilm_7600i_v2",
     "plustek-opticfilm-8200i": "opticfilm_8200i",
+    "plustek-opticfilm-8100": "opticfilm_8100",
 }
 
 

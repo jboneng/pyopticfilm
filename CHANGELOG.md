@@ -6,6 +6,28 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Added
+
+- **OpticFilm 8100** (`07b3:130c`, GL845, no infrared) is hardware-tested and can scan (`scan_ready=True`). One unit ran calibration, full-frame colour at 900, 1800, 3600 and 7200 dpi, a 3600 dpi crop, multi-exposure at 1800 dpi, and home/park ([#184](https://github.com/jboneng/pyopticfilm/issues/184)). Cancel has not been run on this model. Details are in [docs/opticfilm-8100.md](docs/opticfilm-8100.md).
+- **`tools/bringup_gl845_8200i.py --model 8100`** runs the lab bring-up steps on the GL845 OpticFilm 8100.
+
+### Fixed
+
+- **OpticFilm 8100 motor pauses and grinding noise at 7200 dpi** ([#184](https://github.com/jboneng/pyopticfilm/issues/184)). A 7200 dpi pass produced 10.9 MB/s, all the tester's USB link carried, so the scanner's buffer filled and the carriage stopped and restarted. The 8100 now slows the carriage as SilverFast does, with line select (`0x1E`) 1 at 3600 dpi and 2 at 7200 dpi and a matching scan motor table, and uses SilverFast's larger image memory (`0x0B = 0x4C` and its memory layout). Exposure and image size are unchanged. On hardware the pauses and the noise are gone, also at the end of the calibration steps. A 7200 dpi scan now takes about 2 min 16 s and a 3600 dpi scan about 46 s; the image pass alone took about 40 s and 20 s before.
+
+- **OpticFilm 8100 zipper pattern at 7200 dpi** ([#184](https://github.com/jboneng/pyopticfilm/issues/184)). Even and odd columns were about 8 rows apart on edges. The 4-row CCD stagger correction was indexed by buffer column, and a full frame starts on an odd sensor column, so it shifted the wrong columns. The pattern now follows the sensor column, which also keeps crops correct wherever they start. Scan registers are unchanged. SilverFast's raw 7200 dpi data shows the same offset (even sensor columns 4.0 rows behind odd ones), and re-running the correction on the tester's scan brings its columns from 8.0 rows apart to 0.0. A new 7200 dpi scan on hardware is clean.
+
+### Changed
+
+- **OpticFilm 8100** (`07b3:130c`, GL845) now follows SilverFast captures of a real unit (issue #184) instead of the SANE 7400 tables.
+  - **Resolutions** are 900, 1800, 3600 and 7200 dpi. They were 600, 1200, 2400, 3600 and 7200.
+  - **Motor, feed, homing, calibration and sensor sampling** are the settings SilverFast uses. Its 8100 scans are register-identical to its 8200i scans at 1800, 3600 and 7200 dpi apart from the frame size, so these are the values hardware-tested on the 8200i. 900 dpi and multi-exposure were not captured on the 8100; both use the 8200i's values.
+  - **No infrared:** `mode="infrared"` and `infrared=True` are refused.
+
+### Notes for integrators
+
+- `MODEL_8100` moved from `pyopticfilm.device.model_7400` to the new `pyopticfilm.device.model_8100`, and is now an instance of its own class `Model8100` (no longer a `Model7400`). Both names are exported from `pyopticfilm` and `pyopticfilm.device`.
+
 ## [1.3.11] - 2026-11-24
 
 ### Added
