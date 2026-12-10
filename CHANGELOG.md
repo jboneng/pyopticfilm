@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [1.3.12] - 2026-12-10
+
 ### Added
 
 - **OpticFilm 8100** (`07b3:130c`, GL845, no infrared) is hardware-tested and can scan (`scan_ready=True`). One unit ran calibration, full-frame colour at 900, 1800, 3600 and 7200 dpi, a 3600 dpi crop, multi-exposure at 1800 dpi, and home/park ([#184](https://github.com/jboneng/pyopticfilm/issues/184)). Cancel has not been run on this model. Details are in [docs/opticfilm-8100.md](docs/opticfilm-8100.md).
