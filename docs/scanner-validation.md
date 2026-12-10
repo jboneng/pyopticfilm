@@ -192,7 +192,7 @@ uv run python tools/bringup_gl845_8200i.py --model 7600i-v2 \
 The 7600i v2 shares the GL845 8200i session/tables in this release. The tool
 checks the selected model identity before issuing commands. Use `--device-id`
 when multiple Plustek scanners are connected. ASIC init and motor/image steps
-require the explicit lab override and do not change `scan_ready` (both models
+require the explicit lab override and do not change `scan_ready` (all three models
 are already scan-ready).
 
 Flip only the tested model's `scan_ready` flag after its hardware sign-off

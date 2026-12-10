@@ -4,7 +4,7 @@ PyQt6 bring-up GUI for exercising `pyopticfilm` without NegPy.
 
 Scan Lab is **repo-only** (not shipped on PyPI). Use it to try mock USB for any
 known OpticFilm model, or real scan-ready hardware (8200i SE, 8100 V2, 8300i SE,
-or 7600i v1) when plugged in.
+7600i v1, 7600i v2, 8200i, or 8100) when plugged in.
 
 It does **not** flip `scan_ready`. Non-scan-ready models stay scan-locked on
 real USB unless you explicitly enable **Override safety HW gate** (lab bring-up
@@ -53,7 +53,7 @@ returns flat levels (lamp-off dark, a visible level and a lower IR level)
 instead of the XY pattern, so calibration validates and the Prescan is a flat
 field.
 
-## Quick start (real scan-ready: 8200i SE / 8100 V2 / 8300i SE / 7600i v1)
+## Quick start (real scan-ready: 8200i SE / 8100 V2 / 8300i SE / 7600i v1 / 7600i v2 / 8200i / 8100)
 
 1. Bind the scanner for libusb (Windows: WinUSB via Zadig — see windows-setup).
 2. Click **Refresh devices**. A connected scan-ready unit should appear with
