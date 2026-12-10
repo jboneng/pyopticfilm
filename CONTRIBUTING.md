@@ -2,7 +2,7 @@
 
 Hardware-tested models today: the GL128 trio (OpticFilm 8200i SE, OpticFilm
 8100 V2, OpticFilm 8300i SE), the GL843 OpticFilm 7600i v1, and the GL845
-OpticFilm 7600i v2 and OpticFilm 8200i. The GL128 models share one driver path (`asic/gl128.py`,
+OpticFilm 7600i v2, OpticFilm 8200i and OpticFilm 8100. The GL128 models share one driver path (`asic/gl128.py`,
 `scan/session_gl128.py`, geometry, pipeline, calibration). Slope ROMs are
 leaf-specific (`tables_8200i_se.py` for SE/V2; `tables_8300i_se.py` for 8300i).
 The 7600i v1 uses its own leaf and session (`device/model_7600i_v1.py`,
@@ -11,7 +11,9 @@ The 7600i v1 uses its own leaf and session (`device/model_7600i_v1.py`,
 overrides, on the shared `asic/gl845.py` / `scan/session.py` path. The 8200i is
 `MODEL_8200I` in `device/model_8200i.py`, the same class with its own overrides;
 the class defaults are shared with the 7600i v2, so 8200i changes go on the
-instance. A change
+instance. The 8100 is `MODEL_8100` in `device/model_8100.py`, a class of its
+own (`Model8100`) with its own tables in `device/tables_8100.py`; it shares the
+`asic/gl845.py` / `scan/session.py` path but no model class. A change
 that is correct for one model is not automatically correct for the others.
 
 Adding a model or an ASIC? See
@@ -23,8 +25,8 @@ layout, registration points and tests, using the GL128 siblings as the template.
 - Put model-specific constants and flags on **that model's** class
   (`device/model_8200i_se.py`, `device/model_8100_v2.py`,
   `device/model_8300i_se.py`, `device/model_7600i_v1.py`, the
-  `MODEL_7600I_V2` overrides in `device/select.py`, or the `MODEL_8200I`
-  overrides in `device/model_8200i.py`). Do not change a sibling's
+  `MODEL_7600I_V2` overrides in `device/select.py`, the `MODEL_8200I`
+  overrides in `device/model_8200i.py`, or `device/model_8100.py`). Do not change a sibling's
   defaults to make a fix work.
 - The 8100 V2 does **not** subclass the SE tables. Shared identical tables live
   in `device/gl128_common.py`. Capture-proven differences are listed in

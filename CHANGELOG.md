@@ -28,6 +28,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 - `MODEL_8100` moved from `pyopticfilm.device.model_7400` to the new `pyopticfilm.device.model_8100`, and is now an instance of its own class `Model8100` (no longer a `Model7400`). Both names are exported from `pyopticfilm` and `pyopticfilm.device`.
 
+### Contributors
+
+- [@CaptFant](https://github.com/CaptFant) for OpticFilm 8100 support: the SilverFast USB captures and the hardware testing.
+
 ## [1.3.11] - 2026-11-24
 
 ### Added

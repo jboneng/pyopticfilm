@@ -8,7 +8,8 @@ GL128 models (8200i SE, 8100 V2, and 8300i SE) and GL843 7600i v1 are
 capture-derived, not completed from SANE. The GL845 7600i v2 uses the
 SANE-derived 8200i tables and is hardware-tested. The GL845 8200i uses the same
 tables with capture-derived motor and sensor overrides and is hardware-tested
-([notes](opticfilm-8200i.md)).
+([notes](opticfilm-8200i.md)). The GL845 8100 has its own capture-derived tables and
+is hardware-tested ([notes](opticfilm-8100.md)).
 
 ## Model → ASIC → SANE sources
 
