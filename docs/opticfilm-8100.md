@@ -73,8 +73,11 @@ The 8100 therefore uses the same settings that were hardware-tested on the
   host correction follows the sensor column (`stagger_follows_sensor_column`):
   a full frame starts on sensor column 261, which is odd. With the pattern on
   the buffer column, as on the 8200i, the first hardware scans had the columns
-  about 8 rows apart (a zipper on edges). Measured on a tester crop; the
-  corrected pattern is not yet run on hardware.
+  8.0 rows apart (a zipper on edges). SilverFast's raw 7200 dpi data
+  (`8100_scan_7200dpi.pcapng`, window starting on even column 198) has even
+  sensor columns 4.0 rows behind odd ones in all three channels. Re-running
+  the correction with the sensor-column phase on the tester's 7200 dpi scan
+  leaves 0.0 rows. Not yet rescanned on hardware.
 - **Line select:** `0x1E` low nibble 0 / 0 / 1 / 2 at 900 / 1800 / 3600 /
   7200 dpi, with a scan motor table that much slower (see below).
 - **Image memory:** `0x0B = 0x4C` and SilverFast's memory layout (`0xE2`–`0xF6`

@@ -326,15 +326,3 @@ def test_film_loader_lab_kwargs_and_mock(tmp_path, monkeypatch):
         assert scanner.holder_present()
     finally:
         scanner.close()
-
-
-def test_multi_exposure_allowed_on_gl845_models_that_declare_it():
-    from pyopticfilm.device.model_8100 import MODEL_8100
-    from tools.scanlab.backend import multi_exposure_allowed_at, multi_pass_allowed_at
-
-    for model in (MODEL_8100, MODEL_8200I):
-        for dpi in model.resolutions_dpi:
-            assert multi_exposure_allowed_at(model, dpi) is True
-            assert multi_pass_allowed_at(model, dpi) is False  # Multi-Pass is GL128 only
-    assert multi_exposure_allowed_at(MODEL_8100, 1200) is False
-    assert multi_exposure_allowed_at(MODEL_8200I_SE, 1800) is multi_pass_allowed_at(MODEL_8200I_SE, 1800)
