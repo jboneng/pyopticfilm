@@ -2,12 +2,16 @@
 """Minimal interactive OpticFilm scan example.
 
 Enumerate connected scanners, pick one, choose PPI, optionally enable
-multi-exposure (ME) and infrared (IR) where the model offers them (ME on the
-8200i SE, 8100 V2 and 8300i SE except at 7200 dpi, and on the 7600i v2; IR on
-the 8200i SE, 8300i SE and 7600i v2, and on the 7600i v1 at 3600/7200 dpi),
-scan the default full frame, and write 16-bit TIFF files to a folder.
+multi-exposure (ME) and infrared (IR), scan the default full frame, and write
+16-bit TIFF files to a folder.
 
-Requires WinUSB/libusb binding and ``pip install tifffile`` for TIFF output::
+ME and IR are offered only where the selected model has them at the chosen
+resolution, read from the model (``multi_exposure_resolutions_dpi``,
+``supports_infrared``, ``infrared_resolutions_dpi``). The README lists what
+each hardware-tested model supports.
+
+Requires WinUSB/libusb binding and ``tifffile`` for TIFF output (in a source
+checkout: ``uv sync --group lab``; otherwise ``pip install tifffile``)::
 
     uv run python examples/scan.py
     uv run python examples/scan.py --out ./frames
@@ -19,7 +23,7 @@ import argparse
 import sys
 from pathlib import Path
 
-from pyopticfilm import Scanner
+from pyopticfilm import KNOWN_MODELS, Scanner
 from pyopticfilm.device.select import model_for_device, model_is_scan_ready
 from pyopticfilm.image import save_gray16_tiff
 from pyopticfilm.usb.device import find_devices
@@ -98,11 +102,9 @@ def main() -> int:
     model = model_for_device(picked.product_id, picked.bcd_device)
 
     if not model_is_scan_ready(model):
+        ready = ", ".join(m.model for m in KNOWN_MODELS if model_is_scan_ready(m))
         print(
-            f"{model.model} is not scan-ready in this release; "
-            "only the OpticFilm 8200i SE, OpticFilm 8100 (V2), "
-            "OpticFilm 8300i SE, OpticFilm 7600i v1 and v2, OpticFilm 8200i, "
-            "and OpticFilm 8100 can scan.",
+            f"{model.model} is not scan-ready in this release. Models that can scan: {ready}.",
             file=sys.stderr,
         )
         return 1
@@ -151,6 +153,9 @@ def main() -> int:
         if image.ir is not None:
             ir_path = save_gray16_tiff(image.ir, out / "ir_plane.tif", dpi=image.dpi)
             print(f"IR plane {image.ir.shape} → {ir_path}")
+            if image.ir_tracks_image:
+                # Silver black-and-white film blocks infrared.
+                print("The IR plane shows the picture, so it is not usable as a dust map.")
 
     return 0
 

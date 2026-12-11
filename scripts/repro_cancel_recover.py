@@ -1,10 +1,15 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""Cancel mid-scan, close, reopen, second scan — log GL128 recover state.
+"""Cancel mid-scan, close, reopen, second scan, logging the recover state.
+
+Written for GL128, where it scans the Scan Lab ``preview_safe`` window. Other
+scan-ready models scan their default full frame. ``--position-only`` is GL128
+only. The carriage must be at home when the script starts.
 
 Usage (scanner connected, WinUSB/libusb bound)::
 
     uv run python scripts/repro_cancel_recover.py
     uv run python scripts/repro_cancel_recover.py --dpi 1200 --cancel-at 0.05
+    uv run python scripts/repro_cancel_recover.py --device plustek:usb:07b3:130c:001:004
 """
 
 from __future__ import annotations
@@ -21,6 +26,18 @@ from pyopticfilm.logging import enable_debug_logging, get_logger
 from pyopticfilm.scan.bringup import bringup_scan_geometry, is_gl128_opticfilm
 
 logger = get_logger("repro_cancel_recover")
+
+#: Used when ``--dpi`` is omitted and the model has it (GL128); else the model's lowest.
+DEFAULT_DPI = 1200
+
+
+def _pick_dpi(scanner: Scanner, requested: int | None) -> int:
+    supported = scanner.model.resolutions_dpi
+    if requested is None:
+        return DEFAULT_DPI if DEFAULT_DPI in supported else min(supported)
+    if requested not in supported:
+        raise SystemExit(f"{scanner.model.model} has no {requested} dpi; choose from {sorted(supported)}")
+    return requested
 
 
 def _scan_kwargs(scanner: Scanner, dpi: int) -> dict:
@@ -59,7 +76,8 @@ def _snap(scanner: Scanner, label: str) -> None:
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--dpi", type=int, default=1200)
+    parser.add_argument("--dpi", type=int, default=None, help="Default: 1200, or the model's lowest resolution")
+    parser.add_argument("--device", default=None, help="device_id; default: first scan-ready scanner")
     parser.add_argument(
         "--cancel-at",
         type=float,
@@ -70,7 +88,7 @@ def main() -> int:
     parser.add_argument(
         "--position-only",
         action="store_true",
-        help="On second open, only run position_for_full_frame_scan (no full image)",
+        help="GL128: on second open, only run position_for_full_frame_scan (no full image)",
     )
     args = parser.parse_args()
     if args.debug:
@@ -86,17 +104,22 @@ def main() -> int:
 
     print("=== PASS 1: scan then cancel ===")
     t0 = time.monotonic()
-    with Scanner.open() as scanner:
+    with Scanner.open(args.device) as scanner:
         print(f"opened {scanner.device_id} model={scanner.model.model}")
+        if args.position_only and not is_gl128_opticfilm(scanner.model):
+            print("--position-only needs a GL128 scanner")
+            return 2
+        dpi = _pick_dpi(scanner, args.dpi)
+        device_id = scanner.device_id
         if not scanner.asic._initialized:
             scanner.asic.init()
         _snap(scanner, "after_init")
         if not scanner.asic.is_at_home():
-            print("not home — refusing (no reverse-home)")
+            print("not home: refusing to start (home the scanner first)")
             return 2
         try:
             scanner.scan(
-                **_scan_kwargs(scanner, args.dpi),
+                **_scan_kwargs(scanner, dpi),
                 progress=progress,
                 cancel=cancel,
             )
@@ -123,7 +146,7 @@ def main() -> int:
             _snap(scanner, f"after_stop_motor_{stop_calls['n']}")
 
         scanner.asic.stop_motor = counting_stop  # type: ignore[method-assign]
-        print("=== closing (NegPy-style: lamp_off + stop_motor) ===")
+        print("=== closing (lamp_off + stop_motor) ===")
 
     print("close finished")
     # USB reset after aborted bulk can re-enumerate; wait briefly before reopen.
@@ -134,7 +157,7 @@ def main() -> int:
     last_err: Exception | None = None
     for attempt in range(1, 6):
         try:
-            scanner2 = Scanner.open()
+            scanner2 = Scanner.open(device_id)
             break
         except Exception as exc:  # noqa: BLE001
             last_err = exc
@@ -164,7 +187,7 @@ def main() -> int:
                 # Match preview_safe feed2 (13128), not full-frame 13704.
                 from pyopticfilm.scan.bringup import preview_safe_scan_area
 
-                _area, meta = preview_safe_scan_area(scanner.model, args.dpi)
+                _area, meta = preview_safe_scan_area(scanner.model, dpi)
                 feed2 = int(meta.get("feed2") or scanner.model.feed_to_scan_steps)
                 scanner.asic.position_for_full_frame_scan(scan_steps=feed2)
                 after_home = scanner.asic.is_at_home()
@@ -176,7 +199,7 @@ def main() -> int:
                 )
                 return 0 if moved else 6
 
-            print(f"second scan at {args.dpi} dpi (no cancel)…")
+            print(f"second scan at {dpi} dpi (no cancel)…")
             saw_progress = False
 
             def progress2(p: float) -> None:
@@ -186,7 +209,7 @@ def main() -> int:
                     print(f"  pass2 progress {p:.3f}")
 
             image = scanner.scan(
-                **_scan_kwargs(scanner, args.dpi),
+                **_scan_kwargs(scanner, dpi),
                 progress=progress2,
             )
             _snap(scanner, "pass2_after_scan")

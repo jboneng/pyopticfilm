@@ -27,7 +27,7 @@ from pyopticfilm.scan.calibrate import CalibEntry, Calibrator, default_cache_pat
 from pyopticfilm.scan.exposure_override import validate_manual_exposure, validate_n_passes
 from pyopticfilm.scan.me_exposure import validate_me_long_mode
 from pyopticfilm.usb.device import UsbDeviceHandle
-from pyopticfilm.usb.fake import FakeDeviceHandle, MockFilmLoaderTransport, MockScannerTransport
+from pyopticfilm.usb.fake import FakeDeviceHandle, mock_transport_for
 from pyopticfilm.usb.protocol import GenesysUsbProtocol, UsbTransport
 
 logger = get_logger(__name__)
@@ -38,7 +38,7 @@ ScanStatus = Literal["scanning"]
 
 
 class Scanner:
-    """User-facing entry point for OpticFilm scanners (hardware-tested GL128)."""
+    """User-facing entry point for OpticFilm scanners."""
 
     def __init__(
         self,
@@ -117,12 +117,7 @@ class Scanner:
         if inner is None:
             from pyopticfilm.usb.fake_gl843_v1 import SimulatedGl843V1Transport
 
-            if isinstance(model, Model7600iV1):
-                inner = SimulatedGl843V1Transport()
-            elif getattr(model, "film_loader", False):
-                inner = MockFilmLoaderTransport()
-            else:
-                inner = MockScannerTransport()
+            inner = SimulatedGl843V1Transport() if isinstance(model, Model7600iV1) else mock_transport_for(model)
         handle = FakeDeviceHandle.for_model(model)
         protocol = GenesysUsbProtocol(inner)
         scanner = cls(handle, protocol, model=model, calib_cache=calib_cache)

@@ -20,7 +20,7 @@ from pyopticfilm.scan.bringup import (
 )
 from pyopticfilm.scanner import Scanner
 from pyopticfilm.usb.device import UsbDeviceInfo, list_devices
-from pyopticfilm.usb.fake import MockFilmLoaderTransport, MockScannerTransport
+from pyopticfilm.usb.fake import mock_transport_for
 from pyopticfilm.usb.protocol import GenesysUsbProtocol
 from pyopticfilm.usb.trace import RecordingTransport, UsbTransaction, format_usb_log_line
 
@@ -339,7 +339,7 @@ def open_lab_scanner(
     """Open mock USB, or a plugged-in scanner wrapped in a recording transport."""
     listener = on_usb
     if target.mock:
-        inner = MockFilmLoaderTransport() if is_film_loader(target.model) else MockScannerTransport()
+        inner = mock_transport_for(target.model)
         rec = RecordingTransport(inner, listener=listener)
         scanner = Scanner.open_fake(target.model, rec)
         apply_lab_decode_layout(scanner, target)

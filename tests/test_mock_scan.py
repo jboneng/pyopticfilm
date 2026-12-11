@@ -614,3 +614,17 @@ def test_gl845_init_leaves_idle_scanner_alone():
         assert aborts == []
     finally:
         scanner.close()
+
+
+@pytest.mark.parametrize("kwargs", [{}, {"infrared": True}, {"multi_exposure": True}])
+def test_gl128_open_fake_scans_with_calibration(tmp_path, kwargs):
+    """The default mock reads a flat field at home, so GL128 calibration passes on it."""
+    with Scanner.open_fake(MODEL_8200I_SE, calib_cache=tmp_path / "calib.json") as scanner:
+        image = scanner.scan(resolution=600, area=_TINY, **kwargs)  # CalibrationError before the flat field
+        assert image.rgb.ndim == 3
+        assert (image.ir is not None) is bool(kwargs.get("infrared"))
+
+
+def test_mock_home_field_is_off_by_default():
+    """A bare MockScannerTransport keeps the XY pattern for captures taken at home."""
+    assert MockScannerTransport().home_field is False

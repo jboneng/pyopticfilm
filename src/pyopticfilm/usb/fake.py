@@ -270,14 +270,24 @@ class MockScannerTransport(FakeUsbTransport):
 
     Status / feed / valid-word registers are updated so GL845 and GL128 poll
     loops exit. ``bulk_read`` returns a deterministic XY/channel pattern.
+
+    With :attr:`home_field` set, a capture that starts at home returns a flat
+    field instead: :attr:`home_white` with the lamp or the infrared LED on,
+    :attr:`home_dark` with both off. GL128 calibration reads its strips there
+    and rejects the pattern as too dark. :func:`mock_transport_for` sets it
+    for the GL128 models.
     """
 
     at_home: bool = True
+    home_field: bool = False
+    home_white: tuple[int, int, int] = (40000, 41000, 42000)
+    home_dark: int = 1200
     buffer_empty: bool = True
     motor_enabled: bool = False
     feed_finished: bool = False
     _motion_reads: int = 0
     _bulk_offset: int = 0
+    _capture_from_home: bool = False
 
     def __post_init__(self) -> None:
         super().__post_init__()
@@ -351,6 +361,7 @@ class MockScannerTransport(FakeUsbTransport):
             self._sync_status()
             return
         if addr == 0x0F and value == 0x01:
+            self._capture_from_home = self.at_home
             if not self.registers.get(0x02, 0) & _R.MTRPWR:
                 # Motor power off: the capture runs, the carriage stays put.
                 self.feed_finished = True
@@ -392,6 +403,8 @@ class MockScannerTransport(FakeUsbTransport):
         Values scale with LPERIOD (0x38) relative to 14000 so exposure brackets differ,
         and drop to near-black with neither the lamp nor the IR LED on.
         """
+        if self.home_field and self._capture_from_home:
+            return self._home_field_bytes(size)
         width = self._line_width()
         lperiod = ((self.registers.get(0x38, 0) & 0xFF) << 8) | (self.registers.get(0x39, 0) & 0xFF)
         gain_num, gain_den = (lperiod, 14000) if lperiod else (1, 1)
@@ -417,6 +430,15 @@ class MockScannerTransport(FakeUsbTransport):
             out[i + 1] = (val >> 8) & 0xFF
         self._bulk_offset += size
         return bytes(out)
+
+    def _home_field_bytes(self, size: int) -> bytes:
+        """Flat chunky RGB16 LE field of the open light path at home."""
+        lit = self.registers.get(0x03, 0) & _SE.LAMPPWR or self.registers.get(_SE.REG_IR, 0) & _SE.IR_LED
+        levels = self.home_white if lit else (self.home_dark,) * 3
+        samples = (self._bulk_offset + np.arange(0, size - size % 2, 2, dtype=np.int64)) // 2
+        self._bulk_offset += size
+        out = np.asarray(levels, dtype="<u2")[samples % 3].tobytes()
+        return out + bytes(size - len(out))
 
 
 @dataclass
@@ -506,3 +528,13 @@ class MockFilmLoaderTransport(MockScannerTransport):
         out = values.astype("<u2").tobytes()
         return out + bytes(size - len(out))
 
+
+def mock_transport_for(model: FilmModel) -> MockScannerTransport:
+    """The mock transport :meth:`Scanner.open_fake` uses for ``model``.
+
+    Film-loader models get :class:`MockFilmLoaderTransport`. The other GL128
+    models get a flat field at home, so that their calibration passes.
+    """
+    if getattr(model, "film_loader", False):
+        return MockFilmLoaderTransport()
+    return MockScannerTransport(home_field=getattr(model, "asic", "") == "GL128")

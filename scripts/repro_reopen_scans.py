@@ -37,7 +37,7 @@ def _snap(scanner: Scanner, label: str) -> None:
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--scans", type=int, default=3)
-    parser.add_argument("--dpi", type=int, default=900)
+    parser.add_argument("--dpi", type=int, default=None, help="Default: 900, or the model's lowest resolution")
     parser.add_argument("--infrared", action="store_true", help="Colour + IR (parks after the scan)")
     parser.add_argument("--device", default=None, help="device_id; default: first scan-ready scanner")
     parser.add_argument("--debug", action="store_true")
@@ -56,7 +56,9 @@ def main() -> int:
                     scanner.asic.init()
                 if not scanner.asic.is_at_home():
                     scanner.home()
-                image = scanner.scan(resolution=args.dpi, infrared=args.infrared)
+                supported = scanner.model.resolutions_dpi
+                dpi = args.dpi if args.dpi is not None else 900 if 900 in supported else min(supported)
+                image = scanner.scan(resolution=dpi, infrared=args.infrared)
                 _snap(scanner, "after_scan")
         except Exception as exc:  # noqa: BLE001
             print(f"scan {n} FAILED after {time.monotonic() - t0:.1f}s: {exc!r}")
