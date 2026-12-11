@@ -6,7 +6,8 @@ button was pressed. No lamp, motor or calibration is touched. A host app would
 map ``Button.QUICK_SCAN`` to a preview and ``Button.INTELLI_SCAN`` to a full
 scan, and stop polling while a scan is running.
 
-GL128 only (tested on the 8200i SE and 8300i SE)::
+GL128 only (tested on the 8200i SE and 8300i SE). Requires WinUSB/libusb
+binding::
 
     uv run python examples/buttons.py
     uv run python examples/buttons.py --seconds 30

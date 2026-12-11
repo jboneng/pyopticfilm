@@ -6,6 +6,22 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Changed
+
+- **README brought up to date and reorganised.** It now has a table of resolutions, infrared, multi-exposure and Multi-Pass per hardware-tested model, a `scan()` parameter table, and sections for progress/cancel, `ScanImage.ir_tracks_image`, `Scanner.open_fake` and the exception types. Multi-exposure and colour + infrared lists include the GL845 8200i and 8100, the 7400 and 7200 variants have their own rows with `bcdDevice`, and the quick-start and crop snippets use 3600 dpi, which every hardware-tested model has (the crop snippet's 2400 dpi exists only on GL128).
+- **`examples/scan.py`** lists the scan-ready models from `KNOWN_MODELS` instead of a fixed text, and says when the infrared plane shows the picture (`ir_tracks_image`, silver black-and-white film).
+- **`scripts/repro_cancel_recover.py` and `scripts/repro_reopen_scans.py`** pick a resolution the connected model has when `--dpi` is omitted, so they also run on the GL845 models and the 7600i v1. `repro_cancel_recover.py` takes `--device` and reopens the same scanner for its second pass.
+- **`scripts/scan_1200_ir.py`** refuses models other than the GL128 ones with infrared, which are the only ones with 1200 dpi and its bring-up window, and also writes the infrared plane (`ir_plane.tif`).
+
+### Fixed
+
+- **Mock scans of the GL128 models failed in calibration** (`Scanner.open_fake(MODEL_8200I_SE)`, and Scan Lab on MOCK with **Apply calib** checked): the mock's test pattern read as a white strip that was too dark, so every colour scan raised `CalibrationError` unless `apply_calib=False` was passed. The mock now returns a flat field for captures that start at home (lit with the lamp or infrared LED on, dark with both off), where GL128 takes its calibration strips. This is the new `home_field` option of `MockScannerTransport`; `pyopticfilm.usb.fake.mock_transport_for(model)` turns it on for the GL128 models and is what `open_fake` and Scan Lab use. A `MockScannerTransport()` built directly is unchanged.
+
+### Removed
+
+- **`scripts/migrate_imports.py`**, the one-shot import rewriter from the extraction out of NegPy. It had nothing left to rewrite.
+- **`tools/_tmp_analyze_scanlab_tiffs.py` and `tools/_tmp_tiff_roi_hunt.py`**, leftover one-off analysis scripts that read TIFFs from a fixed local folder.
+
 ## [1.3.12] - 2026-12-10
 
 ### Added
