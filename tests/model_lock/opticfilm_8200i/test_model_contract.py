@@ -63,3 +63,11 @@ def test_motor_profile():
     assert mp.feed_regs == ((0x21, 0x02), (0x22, 0x01), (0x23, 0x01), (0x24, 0x02), (0x69, 0x01))
     assert len(mp.feed_start_table) == 256
     assert mp.feed_start_table[:2] == (25252, 14000)
+
+
+def test_capture_derived_speed_memory_and_stagger_overrides():
+    # From the SilverFast captures (issue #186).
+    assert dict(MODEL_8200I.line_select_by_dpi) == {900: 0, 1800: 0, 3600: 1, 7200: 2}
+    assert MODEL_8200I.init_regs[0x0B] == 0x4C
+    assert MODEL_8200I.boot_dram_toggle is True
+    assert MODEL_8200I.stagger_follows_sensor_column is True

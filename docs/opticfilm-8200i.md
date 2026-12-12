@@ -64,6 +64,32 @@ image quality over the whole frame were judged by the tester, not reviewed here.
   one line per scanned line even when no feed was started (about 30 mm during
   the 1024-line dark).
 
+## Scan speed, image memory and stagger
+
+These three follow SilverFast captures of the 8200i and the hardware results
+on the OpticFilm 8100 ([notes](opticfilm-8100.md), issue #186). **They have not
+been run on an 8200i yet.**
+
+- **Line select:** `0x1E` low nibble 0 / 0 / 1 / 2 at 900 / 1800 / 3600 /
+  7200 dpi, as in SilverFast's image passes (`06_ppi_ladder`, `04_color_7200`).
+  One line is output every `n + 1` exposure periods and the scan motor table is
+  that much slower; exposure and image size do not change. Without it a
+  7200 dpi pass produces about 10.9 MB/s, against 3.6 MB/s in the SilverFast
+  capture. On the 8100 that rate filled the scanner's buffer, and the carriage
+  stopped and restarted. Scans get slower: the 8100 takes about 46 s at
+  3600 dpi and 2 min 16 s at 7200 dpi with the same settings.
+- **Image memory:** `0x0B = 0x4C` with SilverFast's buffer layout (`0xE2`–`0xF6`
+  up to `0x3F`), and ENBDRAM cleared and set after the boot table. The values
+  are those of the `03_prescan` capture and equal the 8100's.
+- **CCD stagger at 7200 dpi:** the correction follows the sensor column
+  (`stagger_follows_sensor_column`). A full frame starts on sensor column 261,
+  which is odd. In SilverFast's raw 7200 dpi data (`04_color_7200`) even sensor
+  columns are 4.0 rows behind odd ones in all three channels, the same as in
+  the 8100 capture. With the pattern on the buffer column, as before, even and
+  odd columns of a full frame end up 8 rows apart (a zipper pattern on edges).
+  The 7200 dpi hardware scans of issue #181 were made that way; their image
+  quality was judged by the tester and not reviewed here.
+
 ## Calibration
 
 Host-side dark and white flat-field, as on the 7600i v2:
@@ -83,9 +109,15 @@ Host-side dark and white flat-field, as on the 7600i v2:
 | `0x67` / `0x68` | `0x80` | `0x7F` |
 | `0x03` bit 7 (lamp watchdog) | cleared for the image pass | always set |
 | `0x6C` | bit 0 not set (see [Open work](#open-work)) | bit 0 set (`0x4D`) |
+| `0x1E` line select | 0 / 0 / 1 / 2 at 900 / 1800 / 3600 / 7200 dpi | 0 |
+| `0x0B` and memory layout | `0x4C`, layout up to `0x3F`, ENBDRAM toggled at boot | `0x4A`, layout up to `0x0F` |
+| 7200 dpi stagger pattern | follows the sensor column | follows the buffer column |
 
 ## Open work
 
+- **Line select, image memory and stagger on hardware.** Run full-frame scans
+  at 3600 and 7200 dpi: listen for pauses, and check edges at 7200 dpi for the
+  zipper pattern.
 - **Multi-exposure on hardware.** Run it, then tune the long-pass limit and
   exposure ratio from measurements.
 - **Auto-exposure prescan** is off (`auto_exposure_target=None`); the 7600i v2
