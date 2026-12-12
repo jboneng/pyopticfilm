@@ -343,3 +343,52 @@ def test_wait_motor_idle_times_out():
         pass
     else:
         raise AssertionError("expected MotorTimeoutError")
+
+
+def test_line_select_matches_capture():
+    for dpi, capture in (
+        (900, "06_900ppi_color.pcapng"),
+        (1800, "06_1800ppi_color.pcapng"),
+        (3600, "06_3600ppi_color.pcapng"),
+        (7200, "7200dpi_color.pcapng"),
+    ):
+        usb, _geo = run_8200i_setup(dpi=dpi)
+        regs = extract_register_writes(usb.transactions)
+        vendor = _image_pass(capture)["regs"]
+        assert regs[0x1E] & 0x0F == vendor["0x1e"] & 0x0F == MODEL_8200I.line_select_by_dpi[dpi], dpi
+
+
+def test_image_memory_matches_capture():
+    usb, _geo = run_8200i_setup(dpi=7200)
+    regs = extract_register_writes(usb.transactions)
+    assert regs[0x0B] == _image_pass("7200dpi_color.pcapng")["regs"]["0x0b"] == 0x4C
+    assert (regs[0xE2], regs[0xF6]) == (0x0B, 0x3F)
+
+
+def test_unstagger_follows_the_sensor_column():
+    import numpy as np
+
+    from pyopticfilm.scan.pipeline import ImagePipeline
+
+    geo = compute_geometry(7200, model=MODEL_8200I)
+    assert (geo.pixel_startx, geo.stagger_phase) == (261, 261)
+    rows = geo.lines + geo.num_staggered_lines
+    raw = np.zeros((rows, 8, 3), np.uint16)
+    raw[:, :, :] = np.arange(rows, dtype=np.uint16)[:, None, None]
+    out = ImagePipeline().apply_y_stagger(raw, geo)
+    assert out[0, 0::2, 0].tolist() == [0, 0, 0, 0]  # odd sensor columns: no shift
+    assert out[0, 1::2, 0].tolist() == [4, 4, 4, 4]  # even sensor columns: 4 rows
+
+
+def test_7600i_v2_keeps_line_select_memory_and_stagger():
+    assert dict(MODEL_7600I_V2.line_select_by_dpi) == {}
+    assert MODEL_7600I_V2.boot_dram_toggle is False
+    assert MODEL_7600I_V2.stagger_follows_sensor_column is False
+    assert MODEL_7600I_V2.init_regs[0x0B] == 0x4A
+    assert MODEL_7600I_V2.memory_layout_regs[0xE2] == 0x03
+    assert compute_geometry(7200, model=MODEL_7600I_V2).stagger_phase == 0
+    usb = MockScannerTransport()
+    asic = create_asic(GenesysUsbProtocol(usb), MODEL_7600I_V2)
+    asic.init()
+    create_session(asic, MODEL_7600I_V2)._configure(compute_geometry(7200, model=MODEL_7600I_V2))
+    assert usb.registers[0x1E] & 0x0F == 0

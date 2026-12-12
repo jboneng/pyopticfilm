@@ -30,6 +30,19 @@ def _r24(regs, addr):
     return (regs.get(addr, 0) << 16) | (regs.get(addr + 1, 0) << 8) | regs.get(addr + 2, 0)
 
 
+def _slope_uploads(usb):
+    """Bulk payloads keyed by the AHB address of the preceding buffer preamble."""
+    out: dict[int, bytes] = {}
+    addr = None
+    for txn in usb.transactions:
+        if txn.operation == "control_write" and txn.request == 0x04 and txn.value == 0x82:
+            addr = int.from_bytes((txn.data or b"")[:4], "little")
+        elif txn.operation == "bulk_write" and addr is not None:
+            out[addr] = bytes(txn.data or b"")
+            addr = None
+    return out
+
+
 def _motor_starts(usb):
     """Register state at each motor start (``0x0F = 1``)."""
     regs: dict[int, int] = {}
@@ -50,7 +63,7 @@ def _motor_starts(usb):
     [
         (900, 256, 10544, 5787, 16133),
         (1800, 260, 10500, 11520, 16148),
-        (3600, 260, 10532, 23112, 16152),
+        (3600, 260, 10532, 23112, 16153),
         (7200, 261, 10549, 46296, 16153),
     ],
 )
@@ -81,7 +94,7 @@ def test_sensor_and_motor_registers():
 
 @pytest.mark.parametrize(
     ("dpi", "image_feedl"),
-    [(900, 1577), (1800, 1592), (3600, 1596), (7200, 1597)],
+    [(900, 1577), (1800, 1592), (3600, 1597), (7200, 1597)],
 )
 def test_fast_feed_then_image_pass(dpi, image_feedl):
     # Hardware logs: fast feed 3639 steps (FEEDL 14556), then the image pass
@@ -103,6 +116,37 @@ def test_fast_feed_then_image_pass(dpi, image_feedl):
     assert r[0x03] == 0x3F  # lamp watchdog off for the image pass
 
 
+@pytest.mark.parametrize(
+    ("dpi", "line_select", "cruise"),
+    [(900, 0, 875), (1800, 0, 1750), (3600, 1, 7000), (7200, 2, 21000)],
+)
+def test_line_select_and_scan_motor_table(dpi, line_select, cruise):
+    # SilverFast's line select (captures 06_ppi_ladder, 04_color_7200). The
+    # quarter-step time is LPERIOD * (line select + 1) * dpi / 3600 / 4.
+    usb, session = _session()
+    session._configure(compute_geometry(dpi, model=MODEL_8200I))
+    assert usb.registers[0x1E] & 0x0F == line_select
+    assert _r16(usb.registers, 0x38) == 14000  # exposure is unchanged
+    tables = _slope_uploads(usb)
+    assert int.from_bytes(tables[0x10000000][-2:], "little") == cruise
+    assert tables[0x10004000] == tables[0x10008000] == tables[0x10000000]
+
+
+def test_image_memory_registers():
+    usb, _ = _session()
+    writes_0b = [
+        txn.data[i + 1]
+        for txn in usb.transactions
+        if txn.operation == "control_write" and txn.request == 0x04 and txn.value == 0x83
+        for i in range(0, len(txn.data or b"") - 1, 2)
+        if txn.data[i] == 0x0B
+    ]
+    assert writes_0b == [0x4C, 0x44, 0x4C]  # boot value, then ENBDRAM off and on
+    r = usb.registers
+    assert [r[a] for a in (0xE2, 0xE4, 0xE6, 0xE8, 0xEA, 0xEC)] == [0x0B, 0x0B, 0x15, 0x15, 0x20, 0x20]
+    assert [r[a] for a in (0xEE, 0xF0, 0xF2, 0xF4, 0xF6, 0xF7)] == [0x2A, 0x2A, 0x35, 0x35, 0x3F, 0xFD]
+
+
 def test_stationary_capture_runs_with_motor_power_off():
     usb, session = _session()
     session._lamp_requested = False
@@ -112,6 +156,15 @@ def test_stationary_capture_runs_with_motor_power_off():
     assert r[0x02] == 0x00
     assert _r24(r, 0x3D) == 1
     assert not r[0x03] & 0x10  # lamp off
+
+
+def test_stationary_capture_clears_the_line_select():
+    usb, session = _session()
+    session._lamp_requested = False
+    session._configure(compute_geometry(7200, model=MODEL_8200I))
+    assert usb.registers[0x1E] & 0x0F == 2
+    session._hold_motor_off()
+    assert usb.registers[0x1E] & 0x0F == 0
 
 
 def test_me_long_pass_writes_lperiod():

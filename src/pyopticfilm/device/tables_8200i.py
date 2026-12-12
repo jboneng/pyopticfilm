@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""OpticFilm 8200i motor tables measured from SilverFast USB captures."""
+"""OpticFilm 8200i motor and image-memory tables measured from SilverFast USB captures."""
 
 from __future__ import annotations
 
@@ -54,3 +54,27 @@ FEED_REGS_8200I: tuple[tuple[int, int], ...] = (
     (0x24, 0x02),
     (0x69, 0x01),
 )
+
+#: Buffer layout registers SilverFast writes on the 8200i (``03_prescan``
+#: capture), for the larger image memory it selects with ``0x0B = 0x4C``.
+#: The SANE layout this model had ends at ``0x0F`` (``0xF6``) where this one
+#: ends at ``0x3F``.
+MEMORY_LAYOUT_REGS_8200I: dict[int, int] = {
+    0x81: 0x6D, 0x82: 0x00, 0x83: 0x00, 0x84: 0x00, 0x85: 0x00, 0x86: 0x00,
+    0xD0: 0x0A, 0xD1: 0x0A, 0xD2: 0x0A, 0xE0: 0x00, 0xE1: 0x68, 0xE2: 0x0B,
+    0xE3: 0x00, 0xE4: 0x0B, 0xE5: 0x01, 0xE6: 0x15, 0xE7: 0x99, 0xE8: 0x15,
+    0xE9: 0x9A, 0xEA: 0x20, 0xEB: 0x32, 0xEC: 0x20, 0xED: 0x33, 0xEE: 0x2A,
+    0xEF: 0xCB, 0xF0: 0x2A, 0xF1: 0xCC, 0xF2: 0x35, 0xF3: 0x64, 0xF4: 0x35,
+    0xF5: 0x65, 0xF6: 0x3F, 0xF7: 0xFD,
+}  # fmt: skip
+
+#: Line select (``0x1E`` low nibble) of SilverFast's image pass on the 8200i
+#: (``06_ppi_ladder`` and ``04_color_7200`` captures). One line is output every
+#: ``n + 1`` exposure periods and the carriage moves that much slower, so the
+#: data rate stays below what USB carries.
+LINE_SELECT_8200I: dict[int, int] = {
+    900: 0,  # measured
+    1800: 0,  # measured
+    3600: 1,  # measured
+    7200: 2,  # measured
+}

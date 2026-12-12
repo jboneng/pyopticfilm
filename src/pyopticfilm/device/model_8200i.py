@@ -14,6 +14,8 @@ from pyopticfilm.device.tables_8200i import (
     FAST_SLOPE_TABLE_8200I,
     FEED_REGS_8200I,
     FEED_START_TABLE_8200I,
+    LINE_SELECT_8200I,
+    MEMORY_LAYOUT_REGS_8200I,
     MOTOR_REG_OVERRIDES_8200I,
 )
 
@@ -258,6 +260,9 @@ class Model8200i:
     stagger_y_by_dpi: Mapping[int, tuple[int, ...]] = field(
         default_factory=lambda: {900: (), 1800: (), 3600: (), 7200: (4, 0)}
     )
+    #: The stagger pattern follows the sensor column, not the buffer column.
+    #: Off: buffer column 0 takes the first entry wherever the window starts.
+    stagger_follows_sensor_column: bool = False
     register_dpiset_by_dpi: Mapping[int, int] = field(
         default_factory=lambda: dict(_REGISTER_DPISET_8200I)
     )
@@ -280,6 +285,12 @@ class Model8200i:
             ("infrared", 7200): 14000,
         }
     )
+    #: Line select (``0x1E`` low nibble) per resolution for captures that move
+    #: the carriage; a missing resolution is 0. One line is output every
+    #: ``n + 1`` exposure periods and the scan motor table is that much slower.
+    line_select_by_dpi: Mapping[int, int] = field(default_factory=dict)
+    #: Clear and set ENBDRAM (``0x0B`` bit 3) after the boot table, as SilverFast does.
+    boot_dram_toggle: bool = False
     #: LED settle after the lamp turns on before an image capture (s).
     lamp_settle_s: float = 0.5
     #: Absolute white-strip Y from home (mm); ``None`` keeps the SANE TA offset.
@@ -388,4 +399,18 @@ MODEL_8200I = Model8200i(
     image_pass_lamp_watchdog_off=True,
     # SilverFast leaves 0x6C at its boot value (0x4C); it never sets bit 0.
     home_sensor_gpio_mask=0x40,
+    # SilverFast slows the carriage as resolution rises (line select 1 at 3600
+    # dpi, 2 at 7200 dpi). Without it a 7200 dpi pass produces about 10.9 MB/s
+    # against SilverFast's 3.6 MB/s; on the 8100 that filled the scanner's
+    # buffer and the carriage stopped and restarted (issues #184, #186).
+    line_select_by_dpi=LINE_SELECT_8200I,
+    # SilverFast's image memory: 0x0B = 0x4C with its own buffer layout, and
+    # ENBDRAM cleared and set after the boot table.
+    init_regs={**_INIT_REGS_8200I, 0x0B: 0x4C},
+    memory_layout_regs=MEMORY_LAYOUT_REGS_8200I,
+    boot_dram_toggle=True,
+    # A full frame starts on sensor column 261, which is odd. SilverFast's raw
+    # 7200 dpi data has even sensor columns 4 rows behind odd ones, as on the
+    # 8100, so the (4, 0) pattern has to follow the sensor column (issue #186).
+    stagger_follows_sensor_column=True,
 )

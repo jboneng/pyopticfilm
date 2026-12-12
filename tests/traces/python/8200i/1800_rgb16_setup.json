@@ -22,7 +22,7 @@
     "0x08": "00",
     "0x09": "00",
     "0x0a": "00",
-    "0x0b": "4a",
+    "0x0b": "4c",
     "0x0c": "00",
     "0x0d": "00",
     "0x0e": "00",
@@ -133,27 +133,27 @@
     "0xd2": "0a",
     "0xe0": "00",
     "0xe1": "68",
-    "0xe2": "03",
+    "0xe2": "0b",
     "0xe3": "00",
-    "0xe4": "03",
+    "0xe4": "0b",
     "0xe5": "01",
-    "0xe6": "05",
+    "0xe6": "15",
     "0xe7": "99",
-    "0xe8": "05",
+    "0xe8": "15",
     "0xe9": "9a",
-    "0xea": "08",
+    "0xea": "20",
     "0xeb": "32",
-    "0xec": "08",
+    "0xec": "20",
     "0xed": "33",
-    "0xee": "0a",
+    "0xee": "2a",
     "0xef": "cb",
-    "0xf0": "0a",
+    "0xf0": "2a",
     "0xf1": "cc",
-    "0xf2": "0d",
+    "0xf2": "35",
     "0xf3": "64",
-    "0xf4": "0d",
+    "0xf4": "35",
     "0xf5": "65",
-    "0xf6": "0f",
+    "0xf6": "3f",
     "0xf7": "fd",
     "0xf8": "05"
   },
@@ -276,7 +276,7 @@
       "request": 4,
       "value": 131,
       "index": 0,
-      "data": "0b4a"
+      "data": "0b4c"
     },
     {
       "op": "control_write",
@@ -977,6 +977,22 @@
     {
       "op": "control_write",
       "request_type": 64,
+      "request": 4,
+      "value": 131,
+      "index": 0,
+      "data": "0b44"
+    },
+    {
+      "op": "control_write",
+      "request_type": 64,
+      "request": 4,
+      "value": 131,
+      "index": 0,
+      "data": "0b4c"
+    },
+    {
+      "op": "control_write",
+      "request_type": 64,
       "request": 12,
       "value": 140,
       "index": 16,
@@ -1156,7 +1172,7 @@
       "request": 4,
       "value": 131,
       "index": 0,
-      "data": "e203"
+      "data": "e20b"
     },
     {
       "op": "control_write",
@@ -1172,7 +1188,7 @@
       "request": 4,
       "value": 131,
       "index": 0,
-      "data": "e403"
+      "data": "e40b"
     },
     {
       "op": "control_write",
@@ -1188,7 +1204,7 @@
       "request": 4,
       "value": 131,
       "index": 0,
-      "data": "e605"
+      "data": "e615"
     },
     {
       "op": "control_write",
@@ -1204,7 +1220,7 @@
       "request": 4,
       "value": 131,
       "index": 0,
-      "data": "e805"
+      "data": "e815"
     },
     {
       "op": "control_write",
@@ -1220,7 +1236,7 @@
       "request": 4,
       "value": 131,
       "index": 0,
-      "data": "ea08"
+      "data": "ea20"
     },
     {
       "op": "control_write",
@@ -1236,7 +1252,7 @@
       "request": 4,
       "value": 131,
       "index": 0,
-      "data": "ec08"
+      "data": "ec20"
     },
     {
       "op": "control_write",
@@ -1252,7 +1268,7 @@
       "request": 4,
       "value": 131,
       "index": 0,
-      "data": "ee0a"
+      "data": "ee2a"
     },
     {
       "op": "control_write",
@@ -1268,7 +1284,7 @@
       "request": 4,
       "value": 131,
       "index": 0,
-      "data": "f00a"
+      "data": "f02a"
     },
     {
       "op": "control_write",
@@ -1284,7 +1300,7 @@
       "request": 4,
       "value": 131,
       "index": 0,
-      "data": "f20d"
+      "data": "f235"
     },
     {
       "op": "control_write",
@@ -1300,7 +1316,7 @@
       "request": 4,
       "value": 131,
       "index": 0,
-      "data": "f40d"
+      "data": "f435"
     },
     {
       "op": "control_write",
@@ -1316,7 +1332,7 @@
       "request": 4,
       "value": 131,
       "index": 0,
-      "data": "f60f"
+      "data": "f63f"
     },
     {
       "op": "control_write",
@@ -2676,7 +2692,7 @@
       "request": 4,
       "value": 131,
       "index": 0,
-      "data": "e203"
+      "data": "e20b"
     },
     {
       "op": "control_write",
@@ -2692,7 +2708,7 @@
       "request": 4,
       "value": 131,
       "index": 0,
-      "data": "e403"
+      "data": "e40b"
     },
     {
       "op": "control_write",
@@ -2708,7 +2724,7 @@
       "request": 4,
       "value": 131,
       "index": 0,
-      "data": "e605"
+      "data": "e615"
     },
     {
       "op": "control_write",
@@ -2724,7 +2740,7 @@
       "request": 4,
       "value": 131,
       "index": 0,
-      "data": "e805"
+      "data": "e815"
     },
     {
       "op": "control_write",
@@ -2740,7 +2756,7 @@
       "request": 4,
       "value": 131,
       "index": 0,
-      "data": "ea08"
+      "data": "ea20"
     },
     {
       "op": "control_write",
@@ -2756,7 +2772,7 @@
       "request": 4,
       "value": 131,
       "index": 0,
-      "data": "ec08"
+      "data": "ec20"
     },
     {
       "op": "control_write",
@@ -2772,7 +2788,7 @@
       "request": 4,
       "value": 131,
       "index": 0,
-      "data": "ee0a"
+      "data": "ee2a"
     },
     {
       "op": "control_write",
@@ -2788,7 +2804,7 @@
       "request": 4,
       "value": 131,
       "index": 0,
-      "data": "f00a"
+      "data": "f02a"
     },
     {
       "op": "control_write",
@@ -2804,7 +2820,7 @@
       "request": 4,
       "value": 131,
       "index": 0,
-      "data": "f20d"
+      "data": "f235"
     },
     {
       "op": "control_write",
@@ -2820,7 +2836,7 @@
       "request": 4,
       "value": 131,
       "index": 0,
-      "data": "f40d"
+      "data": "f435"
     },
     {
       "op": "control_write",
@@ -2836,7 +2852,7 @@
       "request": 4,
       "value": 131,
       "index": 0,
-      "data": "f60f"
+      "data": "f63f"
     },
     {
       "op": "control_write",
