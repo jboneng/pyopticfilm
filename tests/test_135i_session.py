@@ -31,6 +31,7 @@ from pyopticfilm.scan.calib_gl128_loader import (
     split_toggle_lines,
 )
 from pyopticfilm.scan.geometry import compute_geometry
+from pyopticfilm.scan.pipeline import ImagePipeline
 from pyopticfilm.scan.session import create_session
 from pyopticfilm.scan.session_gl128_loader import Gl128LoaderScanSession, loader_feed_steps
 from pyopticfilm.scanner import Scanner
@@ -410,6 +411,20 @@ def test_frame_geometry_follows_capture_rules(dpi, pixels, end, lperiod, dpiset,
     assert g.lines == round(10752 * dpi / 7200)
     assert g.lincnt_register == 2 * (g.lines + margin)
     assert g.total_bytes == g.lincnt_register * pixels * 6
+
+
+@pytest.mark.parametrize("dpi", [600, 1200])
+def test_line_shifts_align_film_fed_blue_first(dpi):
+    """Raw channel ``c`` sees scene row ``y`` on row ``y + offset[c]``; blue leads, red trails (#166)."""
+    g = compute_geometry(dpi, model=MODEL_135I)
+    step = round(24 * dpi / 7200)
+    offsets = (2 * step, step, 0)
+    rows = np.arange(g.lines + g.num_staggered_lines + 2 * step, dtype=np.int64)[:, None]
+    raw = np.stack([np.repeat(rows - o + 100, 4, axis=1) for o in offsets], axis=-1).astype(np.uint16)
+    out = ImagePipeline(MODEL_135I).apply_line_shifts(raw, g)
+    assert out.shape[0] == g.lines + g.num_staggered_lines
+    assert np.array_equal(out[..., 0], out[..., 1])
+    assert np.array_equal(out[..., 1], out[..., 2])
 
 
 def test_crop_and_frame_feed():
@@ -966,9 +981,9 @@ def _strip_starts(starts: list[dict[int, int]]) -> list[dict[int, int]]:
     return [s for s in starts if s.get(0x02) == 0x00]
 
 
-@pytest.mark.parametrize(("dpi", "shifts"), [(600, (0, 2, 4)), (720, (0, 2, 5)), (1200, (0, 4, 8)), (7200, (0, 24, 48))])
+@pytest.mark.parametrize(("dpi", "shifts"), [(600, (4, 2, 0)), (720, (5, 2, 0)), (1200, (8, 4, 0)), (7200, (48, 24, 0))])
 def test_line_shifts_round_to_the_nearest_row(dpi, shifts):
-    # LineSpace 24 at 7200: 2.4 / 4.8 rows at 720 dpi round to 2 / 5, not 2 / 4.
+    # LineSpace 24 at 7200: 2.4 / 4.8 rows at 720 dpi round to 2 / 5, not 2 / 4. Red trails (r = 2 x LineSpace).
     g = compute_geometry(dpi, model=MODEL_135I)
     assert (g.shift_r, g.shift_g, g.shift_b) == shifts
 

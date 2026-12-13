@@ -304,6 +304,8 @@ GL128_DIVERGENT_FIELDS: frozenset[str] = frozenset(
         "usb_product_id",
         "supports_infrared",
         "scan_ready",
+        "ld_shift_r",
+        "ld_shift_b",
         "feed_to_scan_steps",
         "max_image_lincnt_by_feed2",
         "ladder_feed2_steps",
@@ -360,9 +362,7 @@ GL128_SHARED_FIELDS: frozenset[str] = frozenset(
         "y_size_calib_ta_mm",
         "y_offset_calib_white_ta_mm",
         "y_offset_sensor_to_ta_mm",
-        "ld_shift_r",
         "ld_shift_g",
-        "ld_shift_b",
         "lincnt_includes_line_shift",
         "full_frame_output_inches",
         "y_oversampled",
@@ -462,9 +462,7 @@ class Gl128Common:
     y_offset_calib_white_ta_mm: float = 0.0
     y_offset_sensor_to_ta_mm: float = 0.0
 
-    ld_shift_r: int = 0
     ld_shift_g: int = 24
-    ld_shift_b: int = 48
     lincnt_includes_line_shift: bool = False
     #: Output height of the default full frame. SilverFast's full-frame
     #: ``LINCNT`` is one inch + ``ld_shift_b`` + 1 at every PPI and it returns
@@ -535,6 +533,8 @@ class Gl128Common:
         register_dpiset_by_dpi: Mapping[int, int]
         lperiod_by_dpi: Mapping[int, int]
         feed_steps_per_inch: int
+        ld_shift_r: int
+        ld_shift_b: int
         init_regs: Mapping[int, int]
         memory_layout_regs: Mapping[int, int]
         feed_to_scan_steps: int

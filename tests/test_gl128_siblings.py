@@ -71,6 +71,7 @@ def test_fields_split_for_the_135i_keep_the_flatbed_values():
         assert dict(model.register_dpiset_by_dpi) == REGISTER_DPISET
         assert dict(model.lperiod_by_dpi) == LPERIOD_BY_DPI
         assert model.feed_steps_per_inch == 14400
+        assert (model.ld_shift_r, model.ld_shift_b) == (0, 48)
         assert dict(model.init_regs) == INIT_REGS
         assert dict(model.memory_layout_regs) == MEMORY_LAYOUT_REGS
         assert len(model.boot_blobs()) == 2

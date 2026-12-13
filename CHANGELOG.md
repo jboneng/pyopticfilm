@@ -23,6 +23,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
+- **OpticFilm 135i colour fringes on horizontal edges** ([#166](https://github.com/jboneng/pyopticfilm/issues/166)). The loader feeds film past a fixed sensor, so blue reaches it first and red last: the reverse of the flatbed order. With the flatbed line shifts, every 600 dpi scan had red 4 rows behind green and blue 4 rows ahead. `MODEL_135I` now takes `ld_shift_r=48` and `ld_shift_b=0`. The line margin and `LINCNT` are unchanged.
 - **Mock scans of the GL128 models failed in calibration** (`Scanner.open_fake(MODEL_8200I_SE)`, and Scan Lab on MOCK with **Apply calib** checked): the mock's test pattern read as a white strip that was too dark, so every colour scan raised `CalibrationError` unless `apply_calib=False` was passed. The mock now returns a flat field for captures that start at home (lit with the lamp or infrared LED on, dark with both off), where GL128 takes its calibration strips. This is the new `home_field` option of `MockScannerTransport`; `pyopticfilm.usb.fake.mock_transport_for(model)` turns it on for the GL128 models and is what `open_fake` and Scan Lab use. A `MockScannerTransport()` built directly is unchanged.
 
 ### Removed
