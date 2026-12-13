@@ -24,6 +24,7 @@ from pyopticfilm.device.model_8200i import MODEL_8200I
 from pyopticfilm.device.model_8200i_se import MODEL_8200I_SE
 from pyopticfilm.device.model_8300i_se import MODEL_8300I_SE
 from pyopticfilm.device.protocol import FilmModel
+from pyopticfilm.device.tables_8200i import LINE_SELECT_8200I
 from pyopticfilm.exceptions import UnsupportedDeviceError
 from pyopticfilm.usb.device import (
     PID_OPTICFILM_135I,
@@ -71,6 +72,21 @@ MODEL_7600I_V2 = MODEL_8200I.__class__(
     # stall-checked, parked, linear levels where unclipped).
     me_long_clamp_max=65000,
     me_max_exposure_ratio=4.6,
+    # Same line select as the 8200i and 8100 (one line every 2 / 3 exposure
+    # periods at 3600 / 7200 dpi): without it the carriage outruns the USB
+    # read at 7200 dpi and stops whenever the image memory fills (issue #186).
+    # Not taken from a 7600i v2 capture.
+    line_select_by_dpi=LINE_SELECT_8200I,
+    # LPERIOD goes up to 65000 here (auto exposure, multi-exposure). Line
+    # select 2 on top of that would overflow the 16-bit motor table at 7200 dpi
+    # and triple the scan time for no gain in data rate, so the line select
+    # drops as the exposure rises: 7200 dpi runs 2 / 1 / 0 below LPERIOD
+    # 21000 / 42000 / above, 3600 dpi 1 / 0 below 28000 / above.
+    line_select_tracks_exposure=True,
+    # The 7200 dpi stagger pattern follows the sensor column, as on the 8200i
+    # and 8100; a full frame starts on sensor column 261, which is odd. The
+    # sign assumes the same sensor parity as those two (issue #186).
+    stagger_follows_sensor_column=True,
 )
 
 KNOWN_MODELS: tuple[FilmModel, ...] = (

@@ -380,15 +380,36 @@ def test_unstagger_follows_the_sensor_column():
     assert out[0, 1::2, 0].tolist() == [4, 4, 4, 4]  # even sensor columns: 4 rows
 
 
-def test_7600i_v2_keeps_line_select_memory_and_stagger():
-    assert dict(MODEL_7600I_V2.line_select_by_dpi) == {}
+def test_7600i_v2_takes_line_select_and_stagger_but_keeps_its_memory():
+    assert dict(MODEL_7600I_V2.line_select_by_dpi) == dict(MODEL_8200I.line_select_by_dpi)
+    assert MODEL_7600I_V2.stagger_follows_sensor_column is True
+    assert compute_geometry(7200, model=MODEL_7600I_V2).stagger_phase == 261
     assert MODEL_7600I_V2.boot_dram_toggle is False
-    assert MODEL_7600I_V2.stagger_follows_sensor_column is False
     assert MODEL_7600I_V2.init_regs[0x0B] == 0x4A
     assert MODEL_7600I_V2.memory_layout_regs[0xE2] == 0x03
-    assert compute_geometry(7200, model=MODEL_7600I_V2).stagger_phase == 0
     usb = MockScannerTransport()
     asic = create_asic(GenesysUsbProtocol(usb), MODEL_7600I_V2)
     asic.init()
     create_session(asic, MODEL_7600I_V2)._configure(compute_geometry(7200, model=MODEL_7600I_V2))
-    assert usb.registers[0x1E] & 0x0F == 0
+    assert usb.registers[0x1E] & 0x0F == 2
+    assert usb.registers[0x0B] == 0x4A
+
+
+def test_line_select_tracks_exposure_only_where_enabled():
+    # The 7600i v2 exposes up to LPERIOD 65000; at 7200 dpi line select 2 would
+    # need a step time of 97500, past the 16-bit motor table.
+    assert MODEL_7600I_V2.line_select_tracks_exposure is True
+    assert MODEL_8200I.line_select_tracks_exposure is False
+    for model, lperiod, expected in (
+        (MODEL_7600I_V2, 14000, 2),
+        (MODEL_7600I_V2, 30000, 1),
+        (MODEL_7600I_V2, 65000, 0),
+        (MODEL_8200I, 14000, 2),
+        (MODEL_8200I, 42000, 2),
+    ):
+        usb = MockScannerTransport()
+        asic = create_asic(GenesysUsbProtocol(usb), model)
+        asic.init()
+        geo = replace(compute_geometry(7200, model=model), exposure_lperiod=lperiod)
+        create_session(asic, model)._configure(geo)
+        assert usb.registers[0x1E] & 0x0F == expected, (model.name, lperiod)

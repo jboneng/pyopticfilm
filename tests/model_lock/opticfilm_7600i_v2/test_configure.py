@@ -30,12 +30,25 @@ def _r24(regs, addr):
     return (regs.get(addr, 0) << 16) | (regs.get(addr + 1, 0) << 8) | regs.get(addr + 2, 0)
 
 
+def _slope_uploads(usb):
+    """Bulk payloads keyed by the AHB address of the preceding buffer preamble."""
+    out: dict[int, bytes] = {}
+    addr = None
+    for txn in usb.transactions:
+        if txn.operation == "control_write" and txn.request == 0x04 and txn.value == 0x82:
+            addr = int.from_bytes((txn.data or b"")[:4], "little")
+        elif txn.operation == "bulk_write" and addr is not None:
+            out[addr] = bytes(txn.data or b"")
+            addr = None
+    return out
+
+
 @pytest.mark.parametrize(
     ("dpi", "strpixel", "endpixel", "maxwd", "feedl"),
     [
         (900, 256, 10544, 5787, 16133),
         (1800, 260, 10500, 11520, 16148),
-        (3600, 260, 10532, 23112, 16152),
+        (3600, 260, 10532, 23112, 16153),
         (7200, 261, 10549, 46296, 16153),
     ],
 )
@@ -61,6 +74,46 @@ def test_me_long_pass_writes_lperiod():
     session._configure(replace(geo, exposure_lperiod=64400))
     assert _r16(usb.registers, 0x38) == 64400
     assert _r16(usb.registers, 0x2C) == 300
+
+
+@pytest.mark.parametrize(
+    ("dpi", "lperiod", "line_select", "cruise"),
+    [
+        (900, 14000, 0, 875),
+        (1800, 14000, 0, 1750),
+        (3600, 14000, 1, 7000),
+        (7200, 14000, 2, 21000),
+        # A longer exposure lowers the line select: the line period stays at
+        # the table's 28000 (3600 dpi) / 42000 (7200 dpi) or above.
+        (3600, 20000, 1, 10000),
+        (3600, 28000, 0, 7000),
+        (7200, 20000, 2, 30000),
+        (7200, 21000, 1, 21000),
+        (7200, 41999, 1, 41999),
+        (7200, 42000, 0, 21000),
+        # The hardware-validated long exposures keep their motor speed.
+        (3600, 65000, 0, 16250),
+        (7200, 56000, 0, 28000),
+        (7200, 65000, 0, 32500),
+    ],
+)
+def test_line_select_and_scan_motor_table(dpi, lperiod, line_select, cruise):
+    # Line select as on the 8200i and 8100 (issue #186), not from a 7600i v2
+    # capture. The quarter-step time is LPERIOD * (line select + 1) * dpi / 3600 / 4.
+    usb, session = _session()
+    geo = replace(compute_geometry(dpi, model=MODEL_7600I_V2), exposure_lperiod=lperiod)
+    session._configure(geo)
+    assert usb.registers[0x1E] & 0x0F == line_select
+    assert _r16(usb.registers, 0x38) == lperiod  # exposure is unchanged
+    tables = _slope_uploads(usb)
+    assert int.from_bytes(tables[0x10000000][-2:], "little") == cruise
+
+
+def test_image_memory_registers_are_unchanged():
+    usb, _ = _session()
+    r = usb.registers
+    assert r[0x0B] == 0x4A
+    assert r[0xE2] == 0x03
 
 
 def test_dark_capture_keeps_lamp_off():

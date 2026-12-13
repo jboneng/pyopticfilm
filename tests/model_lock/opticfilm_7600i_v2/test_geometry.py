@@ -36,3 +36,13 @@ def test_calib_strip_at_open_light_path(dpi, lines):
     g = compute_calib_geometry(dpi, model=MODEL_7600I_V2)
     assert g.starty == 212  # 1.5 mm from home at 3600 steps/inch
     assert g.lines == lines
+
+
+def test_stagger_follows_the_sensor_column_at_7200():
+    # A full frame starts on sensor column 261 (odd). The sign assumes the
+    # sensor parity measured on the 8200i and 8100 (issue #186).
+    g = compute_geometry(7200, model=MODEL_7600I_V2)
+    assert g.stagger_y == (4, 0)
+    assert g.pixel_startx == 261
+    assert g.stagger_phase == 261
+    assert compute_geometry(3600, model=MODEL_7600I_V2).stagger_y == ()

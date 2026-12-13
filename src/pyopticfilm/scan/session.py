@@ -534,7 +534,11 @@ class ScanSession:
             return geometry
         pre_res = min(model.resolutions_dpi)
         fast = pre_res * exposure_lperiod_for(model, pre_res, method="transparency")
-        slow = geometry.resolution * int(geometry.exposure_lperiod)
+        slow = (
+            geometry.resolution
+            * int(geometry.exposure_lperiod)
+            * (self._line_select_for(geometry) + 1)
+        )
         pre_steps = int(geometry.starty) - margin
         if slow <= PREFEED_MIN_SPEEDUP * fast or pre_steps <= margin:
             return geometry
@@ -962,10 +966,7 @@ class ScanSession:
         self._set16(cache, 0x38, lperiod)
         # Line select: one line is output every ``line_select + 1`` exposure
         # periods, and the motor table below is that much slower.
-        line_select = 0
-        if not home_seek:
-            by_dpi = getattr(self.model, "line_select_by_dpi", None) or {}
-            line_select = int(by_dpi.get(geometry.resolution, 0)) & 0x0F
+        line_select = 0 if home_seek else self._line_select_for(geometry)
         line_period = int(geometry.exposure_lperiod) * (line_select + 1)
         self._lperiod = line_period
         cache[0x34] = geometry.dummy_pixel
@@ -1070,6 +1071,19 @@ class ScanSession:
             len(scan_slope.table),
             line_select,
         )
+
+    def _line_select_for(self, geometry: ScanGeometry) -> int:
+        """Line select (``0x1E`` low nibble) for a capture that moves the carriage."""
+        by_dpi = getattr(self.model, "line_select_by_dpi", None) or {}
+        line_select = int(by_dpi.get(geometry.resolution, 0)) & 0x0F
+        if line_select and getattr(self.model, "line_select_tracks_exposure", False):
+            # The table value is for the model LPERIOD. A longer exposure slows
+            # the line rate by itself, so take the smallest line select that
+            # keeps the line period at or above the table's.
+            floor = int(self.model.exposure_lperiod) * (line_select + 1)
+            needed = -(-floor // max(1, int(geometry.exposure_lperiod))) - 1
+            line_select = max(0, min(line_select, needed))
+        return line_select
 
     @staticmethod
     def _set16(cache: dict[int, int], addr: int, value: int) -> None:
