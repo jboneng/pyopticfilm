@@ -45,6 +45,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import logging
 import sys
 import traceback
 from pathlib import Path
@@ -53,14 +54,17 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / "src"))
 
+from pyopticfilm.logging import get_logger
 from pyopticfilm.scan.exposure_override import MAX_N_PASSES
 from pyopticfilm.scan.me_exposure import ME_LONG_MODES
 from pyopticfilm.usb.decode import decode_transaction
 from tools.scanlab.backend import (
+    is_film_loader,
     lab_scan_kwargs,
     list_lab_targets,
     open_lab_scanner,
     prescan_resolution,
+    with_hw_override,
     with_mock_mode,
 )
 from tools.scanlab.forensic_anomaly import detect_anomalies
@@ -75,13 +79,179 @@ def cmd_list_models(_args: argparse.Namespace) -> int:
     return 0
 
 
-def _find_target(model_name: str, mock: bool):
+def _find_target(model_name: str, mock: bool, *, override_hw_gate: bool = False):
     targets = list_lab_targets()
     target = next((t for t in targets if t.model.model == model_name), None)
     if target is None:
         available = [t.model.model for t in targets]
         raise SystemExit(f"Unknown model {model_name!r}. Available: {available}")
-    return with_mock_mode(target, mock)
+    return with_hw_override(with_mock_mode(target, mock), override_hw_gate)
+
+
+def _parse_frame(raw: str) -> int | None:
+    """``strip`` is the whole strip of a film loader; anything else a 0-based frame."""
+    if raw == "strip":
+        return None
+    try:
+        frame = int(raw)
+    except ValueError:
+        raise argparse.ArgumentTypeError(f"expected a frame number >= 0 or 'strip', got {raw!r}") from None
+    if frame < 0:
+        raise argparse.ArgumentTypeError(f"expected a frame number >= 0 or 'strip', got {frame}")
+    return frame
+
+
+class _BulkInTee:
+    """Transport wrapper that appends every bulk-in payload, in order, to one binary file.
+
+    It sits inside the recorder, so ``usb_raw.jsonl``'s successful ``bulk_read``
+    lengths, summed in order, give each payload's offset in the file.
+    """
+
+    def __init__(self, inner, path: Path) -> None:
+        self._inner = inner
+        self._file = path.open("wb")
+
+    def __getattr__(self, name: str):
+        return getattr(self._inner, name)
+
+    def bulk_read(self, size: int, *, timeout_ms: int | None = None) -> bytes:
+        data = self._inner.bulk_read(size, timeout_ms=timeout_ms)
+        self._file.write(data)
+        return data
+
+    def close_file(self) -> None:
+        self._file.close()
+
+
+def _recording_sink(run: ForensicRun, events: list[dict]):
+    """USB listener that writes each transfer, bulk payloads included, into ``run``."""
+
+    def sink(txn) -> None:
+        decoded = decode_transaction(txn)
+        decoded_json = decoded.to_json() if decoded is not None else None
+        run.record(txn.to_json(), decoded_json)
+        if decoded_json is not None:
+            events.append(decoded_json)
+
+    return sink
+
+
+def _attach_debug_log(path: Path) -> tuple[logging.Handler, int]:
+    """Send pyopticfilm's DEBUG log to ``path``; returns what :func:`_detach_debug_log` restores."""
+    handler = logging.FileHandler(path, encoding="utf-8")
+    handler.setFormatter(logging.Formatter("%(asctime)s %(levelname)s %(name)s: %(message)s"))
+    logger = get_logger()
+    previous_level = logger.level
+    logger.addHandler(handler)
+    logger.setLevel(logging.DEBUG)
+    return handler, previous_level
+
+
+def _detach_debug_log(attached: tuple[logging.Handler, int] | None) -> None:
+    if attached is None:
+        return
+    handler, previous_level = attached
+    logger = get_logger()
+    logger.removeHandler(handler)
+    logger.setLevel(previous_level)
+    handler.close()
+
+
+def _run_parameters(args: argparse.Namespace) -> dict:
+    return {k: v for k, v in vars(args).items() if k != "func"}
+
+
+def _start_run(args: argparse.Namespace, target) -> tuple[ForensicRun, tuple[logging.Handler, int] | None]:
+    run = ForensicRun(
+        name=args.name,
+        device_info={"model": target.model.model, "mock": target.mock},
+        parameters=_run_parameters(args),
+    )
+    return run, (_attach_debug_log(run.out_dir / "debug.log") if args.debug_log else None)
+
+
+def _open_or_report(target, run: ForensicRun, events: list[dict], debug_log, *, save_bulk_in: bool = False):
+    """Open the scanner with ``run`` recording, as ``(scanner, tee)``; on failure finish ``run``, print the error,
+    return ``(None, None)``.
+
+    ``save_bulk_in`` also writes every bulk-in payload (AFE, dark and white strips, image) to ``bulk_in.bin``.
+    """
+    try:
+        scanner, rec = open_lab_scanner(target, on_usb=_recording_sink(run, events))
+    except Exception as exc:  # noqa: BLE001
+        _detach_debug_log(debug_log)
+        out_dir = run.finish(ForensicRunResult(outcome="error", notes=f"failed to open device: {exc}"))
+        print(json.dumps({"outcome": "error", "notes": str(exc), "run_dir": str(out_dir)}, indent=2))
+        return None, None
+    tee = None
+    if save_bulk_in:
+        tee = rec.inner = _BulkInTee(rec.inner, run.out_dir / "bulk_in.bin")
+    return scanner, tee
+
+
+def _close_quietly(scanner, tee: _BulkInTee | None, debug_log) -> None:
+    try:
+        scanner.close()
+    except Exception:  # noqa: BLE001, S110
+        pass
+    if tee is not None:
+        tee.close_file()
+    _detach_debug_log(debug_log)
+
+
+def _failure_notes(exc: Exception, args: argparse.Namespace) -> str:
+    notes = f"{type(exc).__name__}: {exc}"
+    return notes + "\n" + traceback.format_exc() if args.traceback else notes
+
+
+def _save_tiffs(image, out: Path, name: str) -> dict[str, str]:
+    """16-bit RGB TIFF, plus a 16-bit mono ``_ir`` TIFF when the scan carries IR."""
+    out.mkdir(parents=True, exist_ok=True)
+    saved = {"tiff_path": str(image.save_tiff(out / f"{name}.tiff"))}
+    if image.ir is not None:
+        import tifffile
+
+        ir_path = out / f"{name}_ir.tiff"
+        tifffile.imwrite(ir_path, image.ir)
+        saved["ir_tiff_path"] = str(ir_path)
+    return saved
+
+
+def cmd_holder(args: argparse.Namespace) -> int:
+    """Read the film-loader sensors, or load or eject the holder, with the USB traffic recorded.
+
+    ``status`` reads ``HOMESNR`` both ways: disarmed it says a holder is in the
+    slot, armed it reads 0 only for a holder inward of the loader home.
+    """
+    target = _find_target(args.model, mock=not args.real, override_hw_gate=args.override_hw_gate)
+    if not is_film_loader(target.model):
+        raise SystemExit(f"{target.model.model} has no film loader")
+    run, debug_log = _start_run(args, target)
+    scanner, tee = _open_or_report(target, run, [], debug_log, save_bulk_in=args.save_bulk_in)
+    if scanner is None:
+        return 1
+    outcome, notes, state = "error", "", None
+    try:
+        run.mark_phase(f"CLI: holder {args.action}")
+        if args.action == "load":
+            scanner.load_holder()
+        elif args.action == "eject":
+            scanner.eject_holder()
+        state = {
+            "holder_present": scanner.holder_present(),
+            "at_loader_home": bool(scanner.asic.is_at_home()),
+            "holder_loaded": scanner.holder_loaded(),
+        }
+        run.mark_phase(f"CLI: holder {args.action} done", state)
+        outcome = "success"
+    except Exception as exc:  # noqa: BLE001
+        notes = _failure_notes(exc, args)
+    finally:
+        _close_quietly(scanner, tee, debug_log)
+    out_dir = run.finish(ForensicRunResult(outcome=outcome, notes=notes, extra=state))
+    print(json.dumps({"outcome": outcome, "notes": notes, "state": state, "run_dir": str(out_dir)}, indent=2))
+    return 0 if outcome == "success" else 1
 
 
 def _resolve_run_dir(raw: str) -> Path:
@@ -113,28 +283,12 @@ def cmd_list_runs(_args: argparse.Namespace) -> int:
 
 
 def cmd_scan(args: argparse.Namespace) -> int:
-    target = _find_target(args.model, mock=not args.real)
-
-    run = ForensicRun(
-        name=args.name,
-        device_info={"model": target.model.model, "mock": target.mock},
-    )
-    events_buffer: list[dict] = []
-
-    def sink(txn) -> None:
-        decoded = decode_transaction(txn)
-        decoded_json = decoded.to_json() if decoded is not None else None
-        run.record(txn.to_json(), decoded_json)
-        if decoded_json is not None:
-            events_buffer.append(decoded_json)
-
-    outcome, notes, image_info = "error", "", None
-    try:
-        scanner, _rec = open_lab_scanner(target, on_usb=sink)
-    except Exception as exc:  # noqa: BLE001
-        out_dir = run.finish(ForensicRunResult(outcome="error", notes=f"failed to open device: {exc}"))
-        print(json.dumps({"outcome": "error", "notes": str(exc), "run_dir": str(out_dir)}, indent=2))
-        return 1
+    target = _find_target(args.model, mock=not args.real, override_hw_gate=args.override_hw_gate)
+    loader = is_film_loader(target.model)
+    if not loader and args.frame != 0:
+        raise SystemExit("--frame needs a film-loader model (OpticFilm 135i)")
+    if not loader and args.eject_after:
+        raise SystemExit("--eject-after needs a film-loader model (OpticFilm 135i)")
 
     crop_norm = None
     if args.crop:
@@ -154,14 +308,27 @@ def cmd_scan(args: argparse.Namespace) -> int:
     if not (1 <= args.n_passes <= MAX_N_PASSES):
         raise SystemExit(f"--n-passes must be between 1 and {MAX_N_PASSES}, got {args.n_passes}")
 
+    run, debug_log = _start_run(args, target)
+    events_buffer: list[dict] = []
+    scanner, tee = _open_or_report(target, run, events_buffer, debug_log, save_bulk_in=args.save_bulk_in)
+    if scanner is None:
+        return 1
+
+    outcome, notes, image_info = "error", "", None
+
     try:
         dpi = args.dpi or prescan_resolution(target.model)
-        kw = lab_scan_kwargs(target.model, dpi=dpi, kind=args.kind, crop_norm=crop_norm)
+        kw = lab_scan_kwargs(target.model, dpi=dpi, kind=args.kind, crop_norm=crop_norm, frame=args.frame)
+        if loader and not scanner.holder_loaded():
+            # Loaded is driver state that every open clears, so each run loads again.
+            run.mark_phase("CLI: load holder")
+            scanner.load_holder()
         run.mark_phase(f"CLI: {args.kind} started", {"dpi": dpi, "mock": target.mock, "model": target.model.model})
         image = scanner.scan(
             mode="color",
             apply_calib=args.apply_calib,
             multi_exposure=args.multi_exposure,
+            infrared=args.ir,
             single_pass_exposure=args.single_pass_exposure,
             me_short_exposure=args.me_short_exposure,
             me_long_exposure=args.me_long_exposure,
@@ -171,23 +338,20 @@ def cmd_scan(args: argparse.Namespace) -> int:
             **kw,
         )
         image_info = {"shape": list(image.rgb.shape), "dpi": image.dpi}
+        if image.ir is not None:
+            image_info["ir_shape"] = list(image.ir.shape)
         run.mark_phase(f"CLI: {args.kind} received", image_info)
         outcome = "success"
         if args.save_tiff_dir:
-            out = Path(args.save_tiff_dir)
-            out.mkdir(parents=True, exist_ok=True)
-            tiff_path = out / f"{args.name}.tiff"
-            image.save_tiff(tiff_path)
-            image_info["tiff_path"] = str(tiff_path)
+            image_info.update(_save_tiffs(image, Path(args.save_tiff_dir), args.name))
+        if args.eject_after:
+            run.mark_phase("CLI: eject holder")
+            scanner.eject_holder()
     except Exception as exc:  # noqa: BLE001
-        notes = f"{type(exc).__name__}: {exc}"
-        if args.traceback:
-            notes += "\n" + traceback.format_exc()
+        outcome = "error"
+        notes = _failure_notes(exc, args)
     finally:
-        try:
-            scanner.close()
-        except Exception:  # noqa: BLE001, S110
-            pass
+        _close_quietly(scanner, tee, debug_log)
 
     out_dir = run.finish(ForensicRunResult(outcome=outcome, notes=notes, extra=image_info))
 
@@ -283,6 +447,31 @@ def cmd_compare(args: argparse.Namespace) -> int:
     return 0
 
 
+def _add_device_args(p: argparse.ArgumentParser) -> None:
+    """Arguments every command that opens a scanner takes."""
+    p.add_argument("--model", required=True, help="exact model name, see list-models")
+    mock_group = p.add_mutually_exclusive_group()
+    mock_group.add_argument("--mock", action="store_true", default=True, help="MockScannerTransport (default, safe)")
+    mock_group.add_argument("--real", action="store_true", help="real connected hardware - requires explicit intent")
+    p.add_argument(
+        "--override-hw-gate",
+        action="store_true",
+        help="real USB only: unlock a model that is not scan_ready (Scan Lab's Override safety HW gate); "
+        "on a film loader this also arms the loader motor. Stay at the scanner.",
+    )
+    p.add_argument("--name", default="cli-session")
+    p.add_argument("--traceback", action="store_true", help="include a Python traceback in notes on failure")
+    p.add_argument(
+        "--debug-log", action="store_true", help="write pyopticfilm's DEBUG log to debug.log in the run directory"
+    )
+    p.add_argument(
+        "--save-bulk-in",
+        action="store_true",
+        help="write every bulk-in payload (calibration strips and image) to bulk_in.bin in the run directory; "
+        "large at high dpi",
+    )
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = parser.add_subparsers(dest="cmd", required=True)
@@ -290,17 +479,23 @@ def build_parser() -> argparse.ArgumentParser:
     sub.add_parser("list-models", help="list known/connected models as JSON").set_defaults(func=cmd_list_models)
 
     p_scan = sub.add_parser("scan", help="run one Prescan/Scan headlessly, print a JSON result")
-    p_scan.add_argument("--model", required=True, help="exact model name, see list-models")
-    mock_group = p_scan.add_mutually_exclusive_group()
-    mock_group.add_argument("--mock", action="store_true", default=True, help="MockScannerTransport (default, safe)")
-    mock_group.add_argument("--real", action="store_true", help="real connected hardware - requires explicit intent")
+    _add_device_args(p_scan)
     p_scan.add_argument("--kind", choices=["prescan", "scan"], default="prescan")
     p_scan.add_argument("--dpi", type=int, default=None, help="default: model's prescan resolution")
-    p_scan.add_argument("--name", default="cli-session")
     p_scan.add_argument("--apply-calib", action="store_true", default=True)
     p_scan.add_argument("--no-apply-calib", dest="apply_calib", action="store_false")
     p_scan.add_argument("--ai-report", action="store_true", help="also write ai_report.md into the run directory")
-    p_scan.add_argument("--traceback", action="store_true", help="include a Python traceback in notes on failure")
+    p_scan.add_argument(
+        "--frame",
+        type=_parse_frame,
+        default=0,
+        help="film loaders: 0-based frame of the loaded holder, or 'strip' for the whole strip (default: 0); "
+        "the holder is loaded first when the driver has not loaded it in this run",
+    )
+    p_scan.add_argument("--ir", action="store_true", help="also return the infrared plane")
+    p_scan.add_argument(
+        "--eject-after", action="store_true", help="film loaders: eject the holder after a scan that succeeds"
+    )
     p_scan.add_argument(
         "--crop",
         default=None,
@@ -346,9 +541,15 @@ def build_parser() -> argparse.ArgumentParser:
     p_scan.add_argument(
         "--save-tiff-dir",
         default=None,
-        help="write the resulting image as a 16-bit TIFF into this directory (human review only, not stored in the run dir)",
+        help="write the resulting image as a 16-bit TIFF into this directory, with an _ir TIFF when it has IR "
+        "(human review only, not stored in the run dir)",
     )
     p_scan.set_defaults(func=cmd_scan)
+
+    p_holder = sub.add_parser("holder", help="film loaders: read the holder sensors, or load or eject the holder")
+    _add_device_args(p_holder)
+    p_holder.add_argument("--action", choices=["status", "load", "eject"], default="status")
+    p_holder.set_defaults(func=cmd_holder)
 
     sub.add_parser("list-runs", help="list recorded runs (RUNS_ROOT) as JSON").set_defaults(func=cmd_list_runs)
 
