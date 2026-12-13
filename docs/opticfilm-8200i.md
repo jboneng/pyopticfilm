@@ -109,9 +109,9 @@ Host-side dark and white flat-field, as on the 7600i v2:
 | `0x67` / `0x68` | `0x80` | `0x7F` |
 | `0x03` bit 7 (lamp watchdog) | cleared for the image pass | always set |
 | `0x6C` | bit 0 not set (see [Open work](#open-work)) | bit 0 set (`0x4D`) |
-| `0x1E` line select | 0 / 0 / 1 / 2 at 900 / 1800 / 3600 / 7200 dpi | 0 |
+| `0x1E` line select | 0 / 0 / 1 / 2 at 900 / 1800 / 3600 / 7200 dpi | the same at LPERIOD 14000, lower at longer exposures |
 | `0x0B` and memory layout | `0x4C`, layout up to `0x3F`, ENBDRAM toggled at boot | `0x4A`, layout up to `0x0F` |
-| 7200 dpi stagger pattern | follows the sensor column | follows the buffer column |
+| 7200 dpi stagger pattern | follows the sensor column | follows the sensor column |
 
 ## Open work
 

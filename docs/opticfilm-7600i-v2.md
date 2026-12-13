@@ -87,6 +87,21 @@ calibrates white in the open zone instead (`calib_white_home_y_mm = 1.5`).
     5.9 steps past its nominal stop (`prefeed_offset_steps = 6`). Position against
     a direct feed was +0.01 px at 1800 dpi and −0.42 px at 7200 dpi. A 7200-dpi
     crop dropped from 132 s to 20 s, and a 7200-dpi full frame takes 239 s.
+- **Line select** (`0x1E` low nibble, `line_select_by_dpi`): 1 at 3600 dpi and 2 at
+  7200 dpi at LPERIOD 14000, as on the 8200i and 8100. One line is output every
+  `n + 1` exposure periods and the scan motor table is that much slower, which
+  keeps the data rate of a 7200 dpi pass at what the USB read carries (issue #186).
+  **Not from a 7600i v2 capture and not yet run on a 7600i v2.**
+  - The line select drops as LPERIOD rises (`line_select_tracks_exposure`), so the
+    line period stays at 28000 (3600 dpi) or 42000 (7200 dpi) or above without
+    growing further: 7200 dpi runs 2 / 1 / 0 below LPERIOD 21000 / below 42000 /
+    from 42000, 3600 dpi 1 / 0 below / from 28000.
+  - The validated long exposures (42000, 56000, 65000) therefore run with line
+    select 0 and their motor speed is unchanged. A fixed line select 2 at 7200 dpi
+    would need a quarter-step time of 97500 at LPERIOD 65000, past the 16-bit
+    motor table.
+  - The image memory settings (`0x0B = 0x4A`, layout `0xE0–0xF7`) are not changed;
+    the 8200i's larger image memory is not assumed for this board.
 - **Auto exposure** (`auto_exposure_target = 48000`; the colour pass of single
   and colour + IR scans, not multi-exposure). A
   900-dpi prescan of the same area measures the brightest channel's p99.5 above
@@ -208,7 +223,10 @@ then runs these steps in order:
 
 1. Decode.
 2. Line shifts R/G/B 0/12/24.
-3. Y stagger (7200 dpi only, `(4, 0)`).
+3. Y stagger (7200 dpi only, `(4, 0)`). The pattern follows the sensor column
+   (`stagger_follows_sensor_column`); a full frame starts on sensor column 261,
+   which is odd. The sign assumes the sensor parity measured on the 8200i and
+   8100 and is not yet checked on a 7600i v2 scan.
 4. Trim to the optical span.
 5. ENDPIXEL dummy-column drop.
 6. Host flat-field `(raw − dark) / (white − dark)`.
@@ -250,4 +268,7 @@ Independent reviews (filmscanner.info) report an effective resolution of about
 
 ## Open work
 
+- **Line select and stagger sign (issue #186):** run a full-frame 7200 dpi scan.
+  Check that the carriage moves without stops, and that edges show no zipper
+  pattern between even and odd columns.
 - **Chromogenic B&W:** confirm that the IR detector does not flag it.

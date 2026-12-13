@@ -247,14 +247,18 @@ def test_gl128_full_frame_stagger_phase_is_even(model, dpi):
         assert g.stagger_phase % 2 == 0
 
 
-def test_7600i_v2_stagger_phase_stays_buffer_column():
-    """The 7600i v2 keeps buffer-column parity, even where the full frame starts odd.
+def test_stagger_phase_stays_buffer_column_without_the_model_flag():
+    """With the flag off the pattern keeps buffer-column parity, even where the
+    full frame starts odd.
 
-    The 8200i and the 8100 follow the sensor column instead (their own tests).
+    The 8200i, the 7600i v2 and the 8100 set the flag (their own tests).
     """
+    from dataclasses import replace
+
     from pyopticfilm.device.select import MODEL_7600I_V2
 
-    g = compute_geometry(7200, model=MODEL_7600I_V2, area=None)
+    model = replace(MODEL_7600I_V2, stagger_follows_sensor_column=False)
+    g = compute_geometry(7200, model=model, area=None)
     assert g.stagger_y == (4, 0)
     assert g.pixel_startx % 2 == 1
     assert g.stagger_phase == 0
