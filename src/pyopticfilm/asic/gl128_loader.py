@@ -152,6 +152,12 @@ _END_LAMP_POST: tuple[int, ...] = (0x10, 0x00)
 #: lamp pulses, then 65-79 ms before the scan clock. They leave the lamp on.
 _CLOCK_LAMP_PULSES: tuple[int, ...] = (0x20, 0x30, 0x20, 0x30)
 _CLOCK_SWITCH_GAP_S = 0.075
+#: Shortest time from the scan clock command to the next START. On a 135i the
+#: first AFE strip returned no data (status ``0xcd`` until a new ``init()``)
+#: when it started 139 and 169 ms after the clock command, and ran at 236 ms
+#: (#166). VueScan and QuickScan start their first strip about 250 ms after
+#: it, having rewritten and read back the register table in between.
+_SCAN_CLOCK_SETTLE_S = 0.3
 _END_REG01 = 0x22
 #: Interval between status samples while a move runs.
 _MOVE_POLL_S = 0.015
@@ -176,6 +182,8 @@ class Gl128Loader(Gl128):
         self.usb_planar_rgb = False
         #: Holder sensor state at the last :meth:`poll_loader` (``None``: not polled).
         self._holder_seen: bool | None = None
+        #: ``time.monotonic()`` of the last scan clock command (``None``: none yet).
+        self._scan_clock_at: float | None = None
         #: A seek ended on the loader sensor and no eject or init followed.
         self._holder_loaded = False
         #: Where the holder is relative to the loader home, as far as this
@@ -191,6 +199,7 @@ class Gl128Loader(Gl128):
             return
         self._holder_loaded = False
         self._holder_inward = None
+        self._scan_clock_at = None
         super().init(force=force)
         self._reg_cache[HOLDER_SENSOR_REG] = int(self.model.init_regs[HOLDER_SENSOR_REG]) & 0xFF
 
@@ -254,6 +263,19 @@ class Gl128Loader(Gl128):
         for value in _CLOCK_LAMP_PULSES:
             self._write(self.registers.REG_0x03, value)
         time.sleep(_CLOCK_SWITCH_GAP_S)
+
+    def enter_scan_clock(self) -> None:
+        super().enter_scan_clock()
+        self._scan_clock_at = time.monotonic()
+
+    def _wait_scan_clock_settled(self) -> None:
+        """Hold a START until :data:`_SCAN_CLOCK_SETTLE_S` after the scan clock command."""
+        if self._scan_clock_at is None:
+            return
+        remaining = _SCAN_CLOCK_SETTLE_S - (time.monotonic() - self._scan_clock_at)
+        if remaining > 0:
+            logger.debug("GL128 loader waiting %.0f ms for the scan clock to settle", remaining * 1000)
+            time.sleep(remaining)
 
     def _strike_lamp_on(self) -> None:
         self.lamp_on()
@@ -470,6 +492,7 @@ class Gl128Loader(Gl128):
         self.wait_motor_idle("before a loader move")
         self._write_many(dict(regs))
         self._upload_fast_slopes(use_slow=use_slow_slope)
+        self._wait_scan_clock_settled()
         self._write(r.REG_START, r.START_GO)
 
     def _wait_move(self, *, timeout_s: float, until_home: bool, steps: int) -> ScannerStatus:
@@ -763,6 +786,7 @@ class Gl128Loader(Gl128):
         for value in _STRIP_CLRCNT_STEPS:
             self._write(r.REG_CLRCNT, value)
         self._write(r.REG_0x01, reg01 | r.SCAN)
+        self._wait_scan_clock_settled()
         self._write(r.REG_START, r.START_GO)
         self._wait_stationary_data_ready(timeout_s, where=where)
         buf = self._read_strip_stream(

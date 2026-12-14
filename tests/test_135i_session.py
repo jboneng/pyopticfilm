@@ -715,6 +715,53 @@ def test_settles_after_moves_and_before_shading_uploads(scanner, rec, monkeypatc
     assert sleeps == [0.1]
 
 
+def test_start_waits_for_the_scan_clock_to_settle(scanner, monkeypatch):
+    """A START within 300 ms of the scan clock command is held back (#166)."""
+    from pyopticfilm.asic import gl128_loader
+
+    asic = scanner.asic
+    asic.init()
+    asic._wait_scan_clock_settled()  # boot clock: nothing to wait for
+    now = [100.0]
+    sleeps: list[float] = []
+    monkeypatch.setattr(gl128_loader.time, "monotonic", lambda: now[0])
+    monkeypatch.setattr(gl128_loader.time, "sleep", sleeps.append)
+    asic._wait_scan_clock_settled()
+    assert sleeps == []
+
+    asic.enter_scan_clock()
+    sleeps.clear()
+    now[0] += 0.140
+    asic._wait_scan_clock_settled()
+    assert sleeps == [pytest.approx(0.160)]
+
+    sleeps.clear()
+    now[0] += 0.161
+    asic._wait_scan_clock_settled()
+    assert sleeps == []
+
+    asic.init(force=True)
+    asic._wait_scan_clock_settled()
+    assert sleeps == []
+
+
+def test_first_strip_start_comes_after_the_scan_clock_wait(scanner, monkeypatch):
+    asic = scanner.asic
+    order: list[str] = []
+    real_write = asic._write
+    monkeypatch.setattr(asic, "_wait_scan_clock_settled", lambda: order.append("wait"))
+    monkeypatch.setattr(
+        asic,
+        "_write",
+        lambda addr, value: (order.append("start") if addr == asic.registers.REG_START else None, real_write(addr, value))[1],
+    )
+    scanner.load_holder()
+    order.clear()
+    scanner.calibrate()
+    assert order[:2] == ["wait", "start"]
+    assert all(order[i - 1] == "wait" for i, step in enumerate(order) if step == "start")
+
+
 def test_strips_never_write_start_zero_and_clear_in_steps(scanner, rec):
     scanner.load_holder()
     rec.writes.clear()
