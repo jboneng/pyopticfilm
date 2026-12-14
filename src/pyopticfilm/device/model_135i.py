@@ -287,6 +287,11 @@ class Model135i(Gl128Common):
     #: longs) by :meth:`me_short_exposure_for` / 14000 (1 at every resolution),
     #: capped at :meth:`me_long_exposure_cap`.
     me_fixed_long_exposure: int = 42000
+    #: The frame slot is the full sensor width (36.6 mm) by the frame pitch
+    #: (37.9 mm), so over a third of it is the opaque holder around the
+    #: 24 x 36 mm image. The holder reads 0 to 14 at exposure 14000 to 28000;
+    #: pixels below this level are left out of the adaptive long-pass metering.
+    me_meter_floor_dn: ClassVar[float] = 64.0
     pixel_clock_by_dpi: Mapping[int, int] = field(
         default_factory=lambda: dict(_PIXEL_CLOCK_BY_DPI_135I)
     )

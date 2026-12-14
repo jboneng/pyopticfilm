@@ -43,6 +43,22 @@ class MeExposureDecision:
     algorithm_version: str = ALGORITHM_VERSION
 
 
+def lit_pixels(short_rgb: np.ndarray, floor_dn: float) -> np.ndarray:
+    """Return the pixels of ``short_rgb`` that are not below ``floor_dn``, as Nx1x3.
+
+    A pixel is dropped when every channel reads below ``floor_dn``: an opaque
+    holder inside the scan window, not film. With ``floor_dn <= 0``, or when
+    no pixel passes, the input is returned unchanged.
+    """
+    arr = np.asarray(short_rgb)
+    if floor_dn <= 0 or arr.ndim != 3 or arr.shape[2] < 3:
+        return arr
+    lit = arr[..., :3].max(axis=2) >= floor_dn
+    if not lit.any():
+        return arr
+    return arr[lit][:, np.newaxis, :3]
+
+
 def choose_long_exposure(
     short_rgb: np.ndarray,
     short_exposure: int,
