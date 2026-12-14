@@ -160,6 +160,8 @@ class Model8200iSE(Gl128Common):
     )
     lperiod_by_dpi: Mapping[int, int] = field(default_factory=lambda: dict(LPERIOD_BY_DPI))
     feed_steps_per_inch: int = 14400
+    ld_shift_r: int = 0
+    ld_shift_b: int = 48
     init_regs: Mapping[int, int] = field(default_factory=lambda: dict(INIT_REGS))
     memory_layout_regs: Mapping[int, int] = field(
         default_factory=lambda: dict(MEMORY_LAYOUT_REGS)

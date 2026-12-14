@@ -257,6 +257,10 @@ class Model135i(Gl128Common):
     usb_product_id: int = 0x1436
     supports_infrared: bool = True
     scan_ready: bool = False
+    #: The loader feeds film past a fixed sensor, so blue leads green and red
+    #: trails: the reverse of the flatbed line order (measured at 600 dpi, #166).
+    ld_shift_r: int = 48
+    ld_shift_b: int = 0
 
     #: Positioning feed to the first 35 mm frame from the loader home
     #: (1200 dpi preview, frame 1).
