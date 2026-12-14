@@ -1066,10 +1066,10 @@ are not replayed.
   lines whenever the shading tables went up 3-10 ms after the dark strip, and
   clean at 10-21 ms; `0x32` did not decide it. The driver now waits for the
   motor bits and 100 ms after every loader move and park, holds every START
-  until 300 ms after the scan clock command (in a later session the strip
-  stalled at 139 and 169 ms after it and ran at 236 ms; VueScan and QuickScan
-  leave about 250 ms; not yet confirmed as the cause), and 100 ms before a
-  shading upload.
+  until 300 ms after the scan clock command (the first strip stalled in 13 of
+  24 opens that started it 135-169 ms after the command and in none of 16 at
+  236 ms or more, 15 of them with this wait; VueScan and QuickScan leave about
+  250 ms), and 100 ms before a shading upload.
 - Shading gain unity `0x4000` is VueScan's first upload on this model
   (`0x06 = 0xF8`); the SE family uses `0x2000` (`0x06 = 0xF0`). Confirm the
   scale on hardware.

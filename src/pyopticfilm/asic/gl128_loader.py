@@ -154,9 +154,10 @@ _CLOCK_LAMP_PULSES: tuple[int, ...] = (0x20, 0x30, 0x20, 0x30)
 _CLOCK_SWITCH_GAP_S = 0.075
 #: Shortest time from the scan clock command to the next START. On a 135i the
 #: first AFE strip returned no data (status ``0xcd`` until a new ``init()``)
-#: when it started 139 and 169 ms after the clock command, and ran at 236 ms
-#: (#166). VueScan and QuickScan start their first strip about 250 ms after
-#: it, having rewritten and read back the register table in between.
+#: in 13 of 24 opens that started it 135-169 ms after the clock command, and
+#: in none of 16 at 236 ms or more (#166). VueScan and QuickScan start their
+#: first strip about 250 ms after it, having rewritten and read back the
+#: register table in between.
 _SCAN_CLOCK_SETTLE_S = 0.3
 _END_REG01 = 0x22
 #: Interval between status samples while a move runs.
