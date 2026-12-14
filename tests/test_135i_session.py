@@ -19,7 +19,7 @@ from pyopticfilm.device.model_135i import MODEL_135I
 from pyopticfilm.device.model_8200i_se import MODEL_8200I_SE
 from pyopticfilm.device.select import create_asic
 from pyopticfilm.device.tables_135i import SLOPE_TABLE_FEED, SLOPE_TABLE_LOADER, scan_motor_table
-from pyopticfilm.exceptions import AsicError, MotorTimeoutError, ScanError
+from pyopticfilm.exceptions import AsicError, CalibrationStripStallError, MotorTimeoutError, ScanError
 from pyopticfilm.scan.calib_gl128 import coarse_gains_from_wide_means, unpack_shading_table
 from pyopticfilm.scan.calib_gl128_loader import (
     AFE_LINE_GAIN,
@@ -276,6 +276,63 @@ def test_home_after_a_lost_park_seeks_straight_back(scanner, rec):
     scanner.home()
     assert [(_u(s, 0x3D, 3), s[0x02], s[0x32] & 0x02) for s in rec.starts] == [(MODEL_135I.loader_travel_steps(), 0x1C, 0)]
     assert asic._park_ok is True
+
+
+def test_stop_during_the_frame_feed_seeks_home(scanner, rec, monkeypatch):
+    # A stop during the feed to the frame ends the move and no park follows
+    # (135i run): the driver seeks the loader sensor instead of waiting.
+    monkeypatch.setattr("pyopticfilm.asic.gl128_loader._PARK_START_WAIT_S", 0.0)
+    asic = scanner.asic
+    scanner.load_holder()
+    asic.position_for_frame(feed_steps=6438, scan_regs={})
+    asic._write(0x02, 0x30)
+    asic.image_pass_since_init = True
+    rec.stop_in_feed = True
+    rec.starts.clear()
+    asic.stop_motor()
+    assert [(_u(s, 0x3D, 3), s[0x02], s[0x32] & 0x02) for s in rec.starts] == [(MODEL_135I.loader_travel_steps(), 0x1C, 0)]
+    assert asic.is_at_home() and asic.holder_loaded() and asic._park_ok
+
+
+def test_stop_after_a_failed_park_does_not_wait_again(scanner, rec):
+    asic = scanner.asic
+    scanner.load_holder()
+    asic.image_pass_since_init = True
+    asic._park_ok = False
+    rec.at_home = False
+    rec.writes.clear()
+    asic.stop_motor()
+    assert rec.writes == []
+
+
+def test_ejected_holder_loads_only_after_it_is_taken_out(scanner, rec):
+    # Left in the slot after an eject, a holder reads like a fresh insert but
+    # does not engage on the load feed (135i run).
+    rec.eject_needs_reinsert = True
+    scanner.load_holder()
+    scanner.eject_holder()
+    assert scanner.holder_present() and scanner.asic.is_at_home()
+    with pytest.raises(AsicError, match="insert it again"):
+        scanner.load_holder()
+    rec.holder_present = False
+    rec.holder_present = True
+    scanner.load_holder()
+    assert scanner.holder_loaded()
+
+
+def test_stalled_strip_raises_its_own_error_after_one_second(scanner, rec, monkeypatch):
+    asic = scanner.asic
+    scanner.load_holder()
+    waits = []
+
+    def no_data(timeout_s, *, where):
+        waits.append(timeout_s)
+        raise ScanError(f"{where}: no stationary data ready within {timeout_s:.0f}s (last status=0xcd)")
+
+    monkeypatch.setattr(asic, "_wait_stationary_data_ready", no_data)
+    with pytest.raises(CalibrationStripStallError, match="open it again"):
+        asic.acquire_afe_strip()
+    assert waits == [1.0]
 
 
 def test_load_does_not_seek_while_the_sensor_stays_set(scanner, rec, monkeypatch):

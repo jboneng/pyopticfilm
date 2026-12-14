@@ -14,6 +14,7 @@ from pyopticfilm.device.select import KNOWN_MODELS
 from pyopticfilm.exceptions import (
     AsicError,
     CalibrationError,
+    CalibrationStripStallError,
     DeviceNotFoundError,
     DriverBindingError,
     MotorTimeoutError,
@@ -37,6 +38,7 @@ __all__ = [
     "MODEL_8300I_SE",
     "AsicError",
     "CalibrationError",
+    "CalibrationStripStallError",
     "DeviceNotFoundError",
     "DriverBindingError",
     "Model135i",

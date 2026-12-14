@@ -1014,7 +1014,7 @@ half.
 | Frame feed | from the loader home, `FEEDL = 6438 + 10752 · frame` (+ the crop offset), under the image registers with `0x01 = 0x22`, `0x05 = 0x48`, `0xA6`–`0xA9 = 0` | every positioning feed |
 | Strip (panorama) | `scan(frame=None)`: `FEEDL = 6414` (+ crop offset), a slot 66600 steps tall (5550 line pairs at 600 dpi) | panorama preview |
 | Image | `0x01 = 0x23`, `0x02 = 0x30`, `0x33 = 0x0E`, `0xAF = 0xFF`, scan motor tables after the feed; first chunk announced on `wIndex 0x08`, the rest on `0x00` | every image pass |
-| End | after an image pass only: `03 = 30, 20`, `01 = 22`, `0x15` bit 4 off, stop armed, `02 = 30`, `03 = 10, 00`, IR LED and toggle bit off, wait for the AGOHOME park | after each preview frame |
+| End | after an image pass only: `03 = 30, 20`, `01 = 22`, `0x15` bit 4 off, stop armed, `02 = 30`, `03 = 10, 00`, IR LED and toggle bit off, wait for the AGOHOME park. A stop during the feed to the frame ends the move with no park (motor off within 50 ms, holder inward of the home); the driver then seeks the loader sensor, as the eject does | after each preview frame |
 
 The AFE reuses the SilverFast two-point probe and gain law
 (`calib_gl128.offsets_for_black_level`, `coarse_gains_from_wide_means`) on
