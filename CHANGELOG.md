@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Added
+
+- **Scan Lab CLI runs the OpticFilm 135i hardware test plan** ([#166](https://github.com/jboneng/pyopticfilm/issues/166)). `scan` takes `--frame N` or `--frame strip`, `--ir` and `--eject-after`, and loads the holder first when the run has not loaded it, since every open clears that state. A new `holder` command reads the holder sensors (`status`: present, at the loader home with the stop armed, loaded) or loads or ejects the holder. Both commands take `--override-hw-gate` (the GUI's **Override safety HW gate**, which also arms the loader motor), `--debug-log` (the DEBUG log as `debug.log` in the run directory) and `--save-bulk-in` (every bulk-in payload, calibration strips included, as `bulk_in.bin`; the successful `bulk_read` lengths in `usb_raw.jsonl` give each payload's offset). `--save-tiff-dir` also writes the infrared plane as `<name>_ir.tiff`. Argument errors now stop the CLI before it opens the scanner.
+
 ### Changed
 
 - **OpticFilm 8200i** (`07b3:130d`, GL845) takes over three settings from the OpticFilm 8100, after the SilverFast captures of the 8200i showed the same behaviour ([#186](https://github.com/jboneng/pyopticfilm/issues/186)). None of them has been run on an 8200i yet.
