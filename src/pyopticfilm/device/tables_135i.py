@@ -370,10 +370,18 @@ STAGGERED_LINE = 4
 #: dpi pass and every calibration strip.
 REG_90_BASE = 11000
 #: Exposure multiplier ``n`` by timing set: ``REG_EXPOSURE = 7d * n`` and
-#: ``0x90 = 11000 * (n + 2)`` when ``n > 0``. Measured: 0 (14000 / 11000) at
-#: 600 and 1200 dpi, 2 (28000 / 44000) at 7200 dpi. A longer exposure scales
-#: the timing set's own ``0x90`` with it (filled: no capture above 28000).
-EXPOSURE_MULTIPLIER: dict[str, int] = {"Speed1": 2, "Speed2": 0}
+#: ``0x90 = 11000 * (n + 2)`` when ``n > 0``. 0 in both sets: 14000 / 11000,
+#: as at 600 to 3600 dpi in the captures. VueScan's 7200 dpi scan ran ``n = 2``
+#: (28000 / 44000) under a calibration made at 14000. At 28000 the lamp
+#: saturates green and blue of the white strip with the AFE gains at 0 (135i,
+#: #166), so 7200 dpi runs 14000 with ``0x1D`` LINESEL 1 instead
+#: (:data:`IMAGE_LINESEL`): the same scan motor period, 56000. A longer
+#: exposure scales ``0x90`` with it (filled: no capture of one).
+EXPOSURE_MULTIPLIER: dict[str, int] = {"Speed1": 0, "Speed2": 0}
+#: ``0x1D`` LINESEL of an image pass whose exposure is below twice the timing
+#: set's: every second line is dropped, so a full-width 7200 dpi line does not
+#: outrun USB. The flatbed GL128 models run 7200 dpi the same way.
+IMAGE_LINESEL: dict[str, int] = {"Speed1": 1, "Speed2": 0}
 
 
 def exposure_registers(exposure: int, multiplier: int, *, base_exposure: int | None = None) -> dict[int, int]:

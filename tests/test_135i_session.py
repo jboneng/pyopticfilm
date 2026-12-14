@@ -606,7 +606,8 @@ def test_7200_configure_matches_frame_scan(rec, tmp_path):
     session._configure(geometry)
     regs = rec.registers
     assert (_u(regs, 0x2C, 2), _u(regs, 0x85, 3), _u(regs, 0x28, 3)) == (1200, 10403, 15991)
-    assert (_u(regs, 0x7D, 3), _u(regs, 0x90, 3)) == (28000, 44000)
+    # Exposure 14000 with every second line dropped: the motor period stays 56000.
+    assert (_u(regs, 0x7D, 3), _u(regs, 0x90, 3), regs[0x1D] & 0x1F) == (14000, 11000, 1)
     assert (regs[0x18], regs[0x2B], regs[0xA5], regs[0xAB], regs[0x32] & 0x80) == (0x10, 0x17, 0x01, 0x01, 0x00)
     motor = [blob for a, blob in rec.ahb if a == R.AHB_SCAN_MOTOR_0]
     assert _words(motor[0]) == (56000,) * 256
@@ -872,7 +873,7 @@ def test_7200_long_exposure_is_clamped_before_the_motor_table(rec, tmp_path):
 
 
 def test_7200_multi_exposure_short_at_timing_set_exposure(scanner, rec):
-    """The 7200 short pass runs the single pass's 28000; the long uses the step shift."""
+    """The 7200 short pass runs the single pass's 14000 with LINESEL 1; the long uses the step shift."""
     scanner.load_holder()
     rec.starts.clear()
     scanner.scan(
@@ -884,13 +885,14 @@ def test_7200_multi_exposure_short_at_timing_set_exposure(scanner, rec):
     )
     images = [s for s in rec.starts if s[0x02] == 0x30]
     feeds = [s for s in rec.starts if s[0x02] == 0x18]
-    # Fixed long = 3 x the 28000 short (84000), capped at the motor-word limit.
-    assert [(_u(s, 0x7D, 3), _u(s, 0x90, 3)) for s in images] == [(28000, 44000), (64000, 100571)]
+    # Fixed long = 3 x the 14000 short, one line period per line: a word of 84000.
+    assert [(_u(s, 0x7D, 3), _u(s, 0x90, 3)) for s in images] == [(14000, 11000), (42000, 33000)]
+    assert [s[0x1D] & 0x1F for s in images] == [1, 0]
     assert [s[0x1C] & 0x07 for s in images] == [0, 1]
     assert [s[0xA5] for s in images] == [0x01, 0x01]
     assert feeds and all(s[0x1C] & 0x07 == 0 for s in feeds)
-    assert scanner.last_me_debug.exposure_short == 28000
-    assert scanner.last_me_debug.exposure_long == 64000
+    assert scanner.last_me_debug.exposure_short == 14000
+    assert scanner.last_me_debug.exposure_long == 42000
     # The eject after a shifted pass runs without the shift.
     rec.starts.clear()
     scanner.eject_holder()
@@ -902,7 +904,7 @@ def test_7200_multi_pass_runs_at_timing_set_exposure(scanner, rec):
     rec.starts.clear()
     scanner.scan(resolution=7200, n_passes=2, area=(0.0, 0.0, 0.1, 0.1), apply_calib=False)
     images = [s for s in rec.starts if s[0x02] == 0x30]
-    assert [_u(s, 0x7D, 3) for s in images] == [28000, 28000]
+    assert [(_u(s, 0x7D, 3), s[0x1D] & 0x1F) for s in images] == [(14000, 1), (14000, 1)]
     assert [s[0x1C] & 0x07 for s in images] == [0, 0]
 
 
@@ -1100,7 +1102,7 @@ def test_afe_strip_line_period_halves_from_3600():
     assert MODEL_135I.afe_strip_line_period(7200, 10368) == 15991
 
 
-@pytest.mark.parametrize(("dpi", "exposure", "reg90"), [(1200, 14000, 11000), (7200, 28000, 44000)])
+@pytest.mark.parametrize(("dpi", "exposure", "reg90"), [(1200, 14000, 11000), (7200, 14000, 11000)])
 def test_calibration_strips_run_at_the_image_exposure(scanner, rec, dpi, exposure, reg90):
     scanner.load_holder()
     rec.starts.clear()
@@ -1111,8 +1113,9 @@ def test_calibration_strips_run_at_the_image_exposure(scanner, rec, dpi, exposur
     assert len(strips) == 7  # 2 probes, wide, 2 probes, dark, white
     assert {(_u(s, 0x7D, 3), _u(s, 0x90, 3)) for s in strips} == {(exposure, reg90)}
     assert (_u(image, 0x7D, 3), _u(image, 0x90, 3)) == (exposure, reg90)
-    # Every captured pass has REG_EXPOSURE >= LPERIOD.
-    assert all(_u(s, 0x7D, 3) >= _u(s, 0x28, 3) for s in strips)
+    # Only the 7200 dpi image pass drops lines; the AFE strips never do.
+    assert image[0x1D] & 0x1F == (1 if dpi == 7200 else 0)
+    assert all(s[0x1D] & 0x1F == 0 for s in strips if _u(s, 0x25, 3) == 2)
 
 
 def test_7200_after_3600_runs_its_own_afe_search(scanner, rec):

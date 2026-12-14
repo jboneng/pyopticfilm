@@ -891,7 +891,7 @@ scans and is written before each acquire.
 | Curve | `Motor\Curve = 30,2500,180`: `rate[i] = B·(i/255)^(100/180)`, `rate[0] = 0.3·rate[1]` | all five captured table shapes |
 | Image-pass table | `B = 2500 << 1`, period `(10^9) // 266` (tick 16 at 60 MHz), clamped at the scan period | 600, 1200 and 7200 dpi tables, word for word |
 | Feed tables (VueScan) | same curve at `B = 4250`: insert ramp at `10^9 / 500` (head 34482), positioning/eject ramp at `10^9 // 266` (head 64817) | insert, every positioning feed, eject |
-| Scan period | `exposure · (0x1D + 1) · Ydpi / 3600` | 4666 (1200), 2333 (600), 56000 (7200 at exposure 28000) |
+| Scan period | `exposure · (0x1D + 1) · Ydpi / 3600` | 4666 (1200), 2333 (600), 56000 (7200: exposure 28000 in VueScan, 14000 with `0x1D` LINESEL 1 in this driver) |
 
 `0xAE`–`0xAF` is the 16-bit ramp-step count on this chip revision. The SE
 leaves write `0xAF` as part of their feed and depth setup (`registers.py`
@@ -919,6 +919,15 @@ by subkey: 300 `00 00`, 600 `02 00`, 1200–7200 `00 01`. The resolved
 overlays match the 600 and 1200 dpi image passes exactly; at 7200 dpi only
 exposure (28000, the INI value × VueScan's density multiplier 2) and `0x90`
 (11000 × (2 + 2) = 44000) differ.
+
+The driver does not use VueScan's 7200 dpi exposure. VueScan calibrates at
+14000 and only scans at 28000. Calibrated at 28000, the white strip of a
+135i saturated in green (every column) and blue (three quarters of them)
+with the AFE gains at 0 (#166), so the shading was flat there. 7200 dpi
+therefore runs exposure 14000 / `0x90` 11000 with `0x1D` LINESEL 1, as the
+flatbed GL128 models do at 7200 dpi: every second line is dropped, the scan
+motor period stays 56000 and the data rate that of 3600 dpi. Not yet
+confirmed on a 135i.
 
 Hardware X resolutions are 7200 and 3600 / D (3600, 1800, 1200, 900, 720,
 600, …). 1440 and 2400 dpi have no native rung and are not in
@@ -1036,17 +1045,18 @@ so `PageSize` is not the travel limit.
 (`Gl128ScanSession._run_multi_pass`): each pass is its own feed from the
 loader home and its own toggle-mode pass, and the IR plane comes from the
 first short pass. The short slot (and every Multi-Pass repeat) runs the
-single pass's exposure (`me_short_exposure_for`: 14000, or 28000 at 7200
-dpi). The long exposure is filled in (fixed: `me_fixed_long_exposure =
-42000`). `0x90` scales the timing set's value with the exposure (33000 at
-42000; no capture above 28000). The scan motor word here is
-`E · Ydpi / 3600`, not `E / oversample`, so at 7200 dpi a 16-bit table holds
-at most 32000. A word above 16 bits sets the motor step-time shift
+single pass's exposure (`me_short_exposure_for`: 14000, at 7200 dpi with
+LINESEL 1). The long exposure is filled in (fixed: `me_fixed_long_exposure =
+42000`). `0x90` scales with the exposure (33000 at 42000; no capture of a
+long pass). The scan motor word here is
+`E · (LINESEL + 1) · Ydpi / 3600`, not `E / oversample`, so at 7200 dpi a
+16-bit table holds at most 32000. A 7200 dpi pass of 28000 or more runs
+LINESEL 0. A word above 16 bits sets the motor step-time shift
 (`0x1C[2:0] = 1`, `scan_motor_step_shift`), which halves every table word:
 the vendor driver's table generator raises that shift until the table fits.
 The long cap is `128000 · 3600 / Ydpi` (`me_long_exposure_cap`): 64000 at
-7200 dpi. No capture has an image pass with the shift set, so it is
-untested on hardware. Loader moves and frame feeds always write `0x1C = 0`;
+7200 dpi. No capture has an image pass with the shift set; a 7200 dpi long
+pass at 64000 with shift 1 ran without pauses on a 135i (#166). Loader moves and frame feeds always write `0x1C = 0`;
 the AGOHOME park after a shifted pass may run at half speed.
 
 **Watcher**: `Scanner.watch_loader(stop=…)` polls the holder sensor and the

@@ -791,10 +791,8 @@ class Gl128Loader(Gl128):
         regs.update(_STRIP_REGS)
         regs.update(_CALIB_STRIP_A6_A9)
         # The image pass's exposure, so the AFE gains and the shading white are
-        # sized for the light the image will see: 14000 / 0x90 11000 under
-        # Speed2 (every captured strip), 28000 / 44000 at 7200 dpi. 14000 there
-        # is half the image's exposure and shorter than the 15991 full-width
-        # line period, a pairing no captured pass has.
+        # sized for the light the image will see: 14000 / 0x90 11000, as in
+        # every captured strip.
         regs.update(self.model.exposure_regs_for(resolution))
         dummy, clk_a, clk_b = clocks
         regs[0x2B] = int(dummy)
