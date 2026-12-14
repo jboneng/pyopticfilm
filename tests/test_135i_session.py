@@ -334,7 +334,8 @@ def test_holder_loaded_lasts_from_the_load_to_the_eject(scanner, rec):
     assert scanner.holder_loaded()
     scanner.eject_holder()
     assert not scanner.holder_loaded()
-    rec.at_home = True  # armed, an ejected holder reads 1 (135i run)
+    # Armed, an ejected holder reads 1 (135i run), and it is still in the slot.
+    assert scanner.asic.is_at_home() and scanner.holder_present()
     with pytest.raises(ScanError, match="not loaded"):
         scanner.scan(resolution=600)
 
