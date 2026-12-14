@@ -449,7 +449,9 @@ class MockFilmLoaderTransport(MockScannerTransport):
     bit 1 is clear and :attr:`holder_present` while it is set, and ``0x32``
     bit 2 reads the same. A START with the motor off is a
     stationary strip (stays home, data ready); a reverse move (``0x02``
-    bit 2) ends at the loader home. Bulk data is flat per line type:
+    bit 2) ends at the loader home, and so does the eject move (forward with
+    ``0x09`` bit 3 set): a real 135i reads ``HOMESNR`` = 1 with the stop armed
+    once the holder is out. Bulk data is flat per line type:
     :attr:`dark_level` with the lamp off, otherwise :attr:`visible_level` on
     visible lines and :attr:`ir_level` on IR lines (even lines while the
     toggle bit ``0x19`` bit 3 is set). AFE strips (``DPISET = 1200``, two lines) carry
@@ -462,6 +464,7 @@ class MockFilmLoaderTransport(MockScannerTransport):
     visible_level: tuple[int, int, int] = (40000, 41000, 42000)
     ir_level: int = 30000
     _reverse: bool = False
+    _ejecting: bool = False
     _stream: int = 0
 
     def _status_byte(self) -> int:
@@ -489,15 +492,18 @@ class MockFilmLoaderTransport(MockScannerTransport):
                 self._sync_status()
                 return
             self._reverse = bool(motor & _SE.MTRREV)
+            self._ejecting = not self._reverse and bool(self.registers.get(0x09, 0) & 0x08)
         super()._after_register_write(addr, value)
 
     def _tick_motion(self) -> None:
         moving = self.motor_enabled
         super()._tick_motion()
-        if moving and not self.motor_enabled and self._reverse:
-            self._reverse = False
+        if moving and not self.motor_enabled and (self._reverse or self._ejecting):
             self.at_home = True
-            self.feed_finished = False
+            if self._reverse:
+                self.feed_finished = False
+            self._reverse = False
+            self._ejecting = False
             self._sync_status()
 
     def _u(self, addr: int, width: int) -> int:

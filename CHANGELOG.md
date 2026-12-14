@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Added
+
+- **Scan Lab CLI runs the OpticFilm 135i hardware test plan** ([#166](https://github.com/jboneng/pyopticfilm/issues/166)). `scan` takes `--frame N` or `--frame strip`, `--ir` and `--eject-after`, and loads the holder first when the run has not loaded it, since every open clears that state. A new `holder` command reads the holder sensors (`status`: present, at the loader home with the stop armed, loaded) or loads or ejects the holder. Both commands take `--override-hw-gate` (the GUI's **Override safety HW gate**, which also arms the loader motor), `--debug-log` (the DEBUG log as `debug.log` in the run directory) and `--save-bulk-in` (every bulk-in payload, calibration strips included, as `bulk_in.bin`; the successful `bulk_read` lengths in `usb_raw.jsonl` give each payload's offset). `--save-tiff-dir` also writes the infrared plane as `<name>_ir.tiff`. Argument errors now stop the CLI before it opens the scanner.
+
 ### Changed
 
 - **OpticFilm 8200i** (`07b3:130d`, GL845) takes over three settings from the OpticFilm 8100, after the SilverFast captures of the 8200i showed the same behaviour ([#186](https://github.com/jboneng/pyopticfilm/issues/186)). None of them has been run on an 8200i yet.
@@ -26,6 +30,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - **OpticFilm 135i calibration stall, a possible cause** ([#166](https://github.com/jboneng/pyopticfilm/issues/166)). On a 135i the first calibration strip returned no data in about half the opens (`AFE strip: no stationary data ready`, status `0xcd`). In the logged runs the strip stalled when it started 139 and 169 ms after the scan clock command and ran when it started 236 ms after it. The loader driver now holds every START until 300 ms after that command, about what VueScan and QuickScan leave. Not yet confirmed on a 135i.
 - **OpticFilm 135i colour fringes on horizontal edges** ([#166](https://github.com/jboneng/pyopticfilm/issues/166)). The loader feeds film past a fixed sensor, so blue reaches it first and red last: the reverse of the flatbed order. With the flatbed line shifts, every 600 dpi scan had red 4 rows behind green and blue 4 rows ahead. `MODEL_135I` now takes `ld_shift_r=48` and `ld_shift_b=0`. The line margin and `LINCNT` are unchanged.
 - **Mock scans of the GL128 models failed in calibration** (`Scanner.open_fake(MODEL_8200I_SE)`, and Scan Lab on MOCK with **Apply calib** checked): the mock's test pattern read as a white strip that was too dark, so every colour scan raised `CalibrationError` unless `apply_calib=False` was passed. The mock now returns a flat field for captures that start at home (lit with the lamp or infrared LED on, dark with both off), where GL128 takes its calibration strips. This is the new `home_field` option of `MockScannerTransport`; `pyopticfilm.usb.fake.mock_transport_for(model)` turns it on for the GL128 models and is what `open_fake` and Scan Lab use. A `MockScannerTransport()` built directly is unchanged.
+- **Mock OpticFilm 135i after an eject** ([#166](https://github.com/jboneng/pyopticfilm/issues/166)). The mock reported the holder as away from the loader home after `eject_holder()`. A real 135i reads at home there, with the holder still in the slot, and the mock now does the same (Scan Lab `holder --action eject` on MOCK reports `at_loader_home` true).
 
 ### Removed
 
