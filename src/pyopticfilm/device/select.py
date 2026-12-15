@@ -72,16 +72,18 @@ MODEL_7600I_V2 = MODEL_8200I.__class__(
     # stall-checked, parked, linear levels where unclipped).
     me_long_clamp_max=65000,
     me_max_exposure_ratio=4.6,
-    # Same line select as the 8200i and 8100 (one line every 2 / 3 exposure
-    # periods at 3600 / 7200 dpi): without it the carriage outruns the USB
-    # read at 7200 dpi and stops whenever the image memory fills (issue #186).
-    # Not taken from a 7600i v2 capture.
-    line_select_by_dpi=LINE_SELECT_8200I,
+    # Line select 2 at 7200 dpi, as on the 8200i and 8100 (one line every 3
+    # exposure periods), so the carriage cannot outrun a slow USB read and stop
+    # when the image memory fills (issue #186). Not taken from a 7600i v2
+    # capture. 3600 dpi keeps line select 0: on hardware it ran at 5.5 MB/s
+    # with no stops, and line select 1 added about two minutes to a 3600 dpi
+    # multi-exposure + infrared scan.
+    line_select_by_dpi={**LINE_SELECT_8200I, 3600: 0},
     # LPERIOD goes up to 65000 here (auto exposure, multi-exposure). Line
     # select 2 on top of that would overflow the 16-bit motor table at 7200 dpi
     # and triple the scan time for no gain in data rate, so the line select
     # drops as the exposure rises: 7200 dpi runs 2 / 1 / 0 below LPERIOD
-    # 21000 / 42000 / above, 3600 dpi 1 / 0 below 28000 / above.
+    # 21000 / 42000 / above.
     line_select_tracks_exposure=True,
     # The 7200 dpi stagger pattern follows the sensor column, as on the 8200i
     # and 8100; a full frame starts on sensor column 261, which is odd. The

@@ -87,15 +87,21 @@ calibrates white in the open zone instead (`calib_white_home_y_mm = 1.5`).
     5.9 steps past its nominal stop (`prefeed_offset_steps = 6`). Position against
     a direct feed was +0.01 px at 1800 dpi and −0.42 px at 7200 dpi. A 7200-dpi
     crop dropped from 132 s to 20 s, and a 7200-dpi full frame takes 239 s.
-- **Line select** (`0x1E` low nibble, `line_select_by_dpi`): 1 at 3600 dpi and 2 at
-  7200 dpi at LPERIOD 14000, as on the 8200i and 8100. One line is output every
-  `n + 1` exposure periods and the scan motor table is that much slower, which
-  keeps the data rate of a 7200 dpi pass at what the USB read carries (issue #186).
-  **Not from a 7600i v2 capture and not yet run on a 7600i v2.**
+- **Line select** (`0x1E` low nibble, `line_select_by_dpi`): 2 at 7200 dpi at
+  LPERIOD 14000, as on the 8200i and 8100, and 0 at the other resolutions. One
+  line is output every `n + 1` exposure periods and the scan motor table is that
+  much slower, which keeps the data rate of a 7200 dpi pass at what a slow USB
+  read carries (issue #186). **Not from a 7600i v2 capture.**
+  - On hardware (one unit, macOS) a 7200 dpi full frame read 441 MB in 119.9 s
+    (3.7 MB/s) with no stops. With line select 0 the same pass ran at 11.0 MB/s,
+    also without stops on that host; a slower reader may not keep up, so line
+    select 2 stays.
+  - 3600 dpi has no line select, unlike the 8200i and 8100. It ran at 5.5 MB/s
+    with no stops, and line select 1 took a 3600 dpi multi-exposure + infrared
+    scan from 290 s to 407 s.
   - The line select drops as LPERIOD rises (`line_select_tracks_exposure`), so the
-    line period stays at 28000 (3600 dpi) or 42000 (7200 dpi) or above without
-    growing further: 7200 dpi runs 2 / 1 / 0 below LPERIOD 21000 / below 42000 /
-    from 42000, 3600 dpi 1 / 0 below / from 28000.
+    7200 dpi line period stays at 42000 or above without growing further: 2 / 1 /
+    0 below LPERIOD 21000 / below 42000 / from 42000.
   - The validated long exposures (42000, 56000, 65000) therefore run with line
     select 0 and their motor speed is unchanged. A fixed line select 2 at 7200 dpi
     would need a quarter-step time of 97500 at LPERIOD 65000, past the 16-bit
@@ -268,7 +274,7 @@ Independent reviews (filmscanner.info) report an effective resolution of about
 
 ## Open work
 
-- **Line select and stagger sign (issue #186):** run a full-frame 7200 dpi scan.
-  Check that the carriage moves without stops, and that edges show no zipper
-  pattern between even and odd columns.
+- **7200 dpi line select in Scan Lab (issue #186):** the 7200 dpi runs so far
+  used a timed reader. Run a full frame in Scan Lab at line select 1 and 0 and
+  check for stops; if there are none, the 7200 dpi pass can run faster.
 - **Chromogenic B&W:** confirm that the IR detector does not flag it.
