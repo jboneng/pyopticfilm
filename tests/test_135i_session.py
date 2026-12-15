@@ -19,7 +19,7 @@ from pyopticfilm.device.model_135i import MODEL_135I
 from pyopticfilm.device.model_8200i_se import MODEL_8200I_SE
 from pyopticfilm.device.select import create_asic
 from pyopticfilm.device.tables_135i import SLOPE_TABLE_FEED, SLOPE_TABLE_LOADER, scan_motor_table
-from pyopticfilm.exceptions import AsicError, MotorTimeoutError, ScanError
+from pyopticfilm.exceptions import AsicError, CalibrationStripStallError, MotorTimeoutError, ScanError
 from pyopticfilm.scan.calib_gl128 import coarse_gains_from_wide_means, unpack_shading_table
 from pyopticfilm.scan.calib_gl128_loader import (
     AFE_LINE_GAIN,
@@ -276,6 +276,63 @@ def test_home_after_a_lost_park_seeks_straight_back(scanner, rec):
     scanner.home()
     assert [(_u(s, 0x3D, 3), s[0x02], s[0x32] & 0x02) for s in rec.starts] == [(MODEL_135I.loader_travel_steps(), 0x1C, 0)]
     assert asic._park_ok is True
+
+
+def test_stop_during_the_frame_feed_seeks_home(scanner, rec, monkeypatch):
+    # A stop during the feed to the frame ends the move and no park follows
+    # (135i run): the driver seeks the loader sensor instead of waiting.
+    monkeypatch.setattr("pyopticfilm.asic.gl128_loader._PARK_START_WAIT_S", 0.0)
+    asic = scanner.asic
+    scanner.load_holder()
+    asic.position_for_frame(feed_steps=6438, scan_regs={})
+    asic._write(0x02, 0x30)
+    asic.image_pass_since_init = True
+    rec.stop_in_feed = True
+    rec.starts.clear()
+    asic.stop_motor()
+    assert [(_u(s, 0x3D, 3), s[0x02], s[0x32] & 0x02) for s in rec.starts] == [(MODEL_135I.loader_travel_steps(), 0x1C, 0)]
+    assert asic.is_at_home() and asic.holder_loaded() and asic._park_ok
+
+
+def test_stop_after_a_failed_park_does_not_wait_again(scanner, rec):
+    asic = scanner.asic
+    scanner.load_holder()
+    asic.image_pass_since_init = True
+    asic._park_ok = False
+    rec.at_home = False
+    rec.writes.clear()
+    asic.stop_motor()
+    assert rec.writes == []
+
+
+def test_ejected_holder_loads_only_after_it_is_taken_out(scanner, rec):
+    # Left in the slot after an eject, a holder reads like a fresh insert but
+    # does not engage on the load feed (135i run).
+    rec.eject_needs_reinsert = True
+    scanner.load_holder()
+    scanner.eject_holder()
+    assert scanner.holder_present() and scanner.asic.is_at_home()
+    with pytest.raises(AsicError, match="insert it again"):
+        scanner.load_holder()
+    rec.holder_present = False
+    rec.holder_present = True
+    scanner.load_holder()
+    assert scanner.holder_loaded()
+
+
+def test_stalled_strip_raises_its_own_error_after_one_second(scanner, rec, monkeypatch):
+    asic = scanner.asic
+    scanner.load_holder()
+    waits = []
+
+    def no_data(timeout_s, *, where):
+        waits.append(timeout_s)
+        raise ScanError(f"{where}: no stationary data ready within {timeout_s:.0f}s (last status=0xcd)")
+
+    monkeypatch.setattr(asic, "_wait_stationary_data_ready", no_data)
+    with pytest.raises(CalibrationStripStallError, match="open it again"):
+        asic.acquire_afe_strip()
+    assert waits == [1.0]
 
 
 def test_load_does_not_seek_while_the_sensor_stays_set(scanner, rec, monkeypatch):
@@ -549,7 +606,8 @@ def test_7200_configure_matches_frame_scan(rec, tmp_path):
     session._configure(geometry)
     regs = rec.registers
     assert (_u(regs, 0x2C, 2), _u(regs, 0x85, 3), _u(regs, 0x28, 3)) == (1200, 10403, 15991)
-    assert (_u(regs, 0x7D, 3), _u(regs, 0x90, 3)) == (28000, 44000)
+    # Exposure 14000 with every second line dropped: the motor period stays 56000.
+    assert (_u(regs, 0x7D, 3), _u(regs, 0x90, 3), regs[0x1D] & 0x1F) == (14000, 11000, 1)
     assert (regs[0x18], regs[0x2B], regs[0xA5], regs[0xAB], regs[0x32] & 0x80) == (0x10, 0x17, 0x01, 0x01, 0x00)
     motor = [blob for a, blob in rec.ahb if a == R.AHB_SCAN_MOTOR_0]
     assert _words(motor[0]) == (56000,) * 256
@@ -716,6 +774,53 @@ def test_settles_after_moves_and_before_shading_uploads(scanner, rec, monkeypatc
     assert sleeps == [0.1]
 
 
+def test_start_waits_for_the_scan_clock_to_settle(scanner, monkeypatch):
+    """A START within 300 ms of the scan clock command is held back (#166)."""
+    from pyopticfilm.asic import gl128_loader
+
+    asic = scanner.asic
+    asic.init()
+    asic._wait_scan_clock_settled()  # boot clock: nothing to wait for
+    now = [100.0]
+    sleeps: list[float] = []
+    monkeypatch.setattr(gl128_loader.time, "monotonic", lambda: now[0])
+    monkeypatch.setattr(gl128_loader.time, "sleep", sleeps.append)
+    asic._wait_scan_clock_settled()
+    assert sleeps == []
+
+    asic.enter_scan_clock()
+    sleeps.clear()
+    now[0] += 0.140
+    asic._wait_scan_clock_settled()
+    assert sleeps == [pytest.approx(0.160)]
+
+    sleeps.clear()
+    now[0] += 0.161
+    asic._wait_scan_clock_settled()
+    assert sleeps == []
+
+    asic.init(force=True)
+    asic._wait_scan_clock_settled()
+    assert sleeps == []
+
+
+def test_first_strip_start_comes_after_the_scan_clock_wait(scanner, monkeypatch):
+    asic = scanner.asic
+    order: list[str] = []
+    real_write = asic._write
+    monkeypatch.setattr(asic, "_wait_scan_clock_settled", lambda: order.append("wait"))
+    monkeypatch.setattr(
+        asic,
+        "_write",
+        lambda addr, value: (order.append("start") if addr == asic.registers.REG_START else None, real_write(addr, value))[1],
+    )
+    scanner.load_holder()
+    order.clear()
+    scanner.calibrate()
+    assert order[:2] == ["wait", "start"]
+    assert all(order[i - 1] == "wait" for i, step in enumerate(order) if step == "start")
+
+
 def test_strips_never_write_start_zero_and_clear_in_steps(scanner, rec):
     scanner.load_holder()
     rec.writes.clear()
@@ -768,7 +873,7 @@ def test_7200_long_exposure_is_clamped_before_the_motor_table(rec, tmp_path):
 
 
 def test_7200_multi_exposure_short_at_timing_set_exposure(scanner, rec):
-    """The 7200 short pass runs the single pass's 28000; the long uses the step shift."""
+    """The 7200 short pass runs the single pass's 14000 with LINESEL 1; the long uses the step shift."""
     scanner.load_holder()
     rec.starts.clear()
     scanner.scan(
@@ -780,13 +885,14 @@ def test_7200_multi_exposure_short_at_timing_set_exposure(scanner, rec):
     )
     images = [s for s in rec.starts if s[0x02] == 0x30]
     feeds = [s for s in rec.starts if s[0x02] == 0x18]
-    # Fixed long = 3 x the 28000 short (84000), capped at the motor-word limit.
-    assert [(_u(s, 0x7D, 3), _u(s, 0x90, 3)) for s in images] == [(28000, 44000), (64000, 100571)]
+    # Fixed long = 3 x the 14000 short, one line period per line: a word of 84000.
+    assert [(_u(s, 0x7D, 3), _u(s, 0x90, 3)) for s in images] == [(14000, 11000), (42000, 33000)]
+    assert [s[0x1D] & 0x1F for s in images] == [1, 0]
     assert [s[0x1C] & 0x07 for s in images] == [0, 1]
     assert [s[0xA5] for s in images] == [0x01, 0x01]
     assert feeds and all(s[0x1C] & 0x07 == 0 for s in feeds)
-    assert scanner.last_me_debug.exposure_short == 28000
-    assert scanner.last_me_debug.exposure_long == 64000
+    assert scanner.last_me_debug.exposure_short == 14000
+    assert scanner.last_me_debug.exposure_long == 42000
     # The eject after a shifted pass runs without the shift.
     rec.starts.clear()
     scanner.eject_holder()
@@ -798,7 +904,7 @@ def test_7200_multi_pass_runs_at_timing_set_exposure(scanner, rec):
     rec.starts.clear()
     scanner.scan(resolution=7200, n_passes=2, area=(0.0, 0.0, 0.1, 0.1), apply_calib=False)
     images = [s for s in rec.starts if s[0x02] == 0x30]
-    assert [_u(s, 0x7D, 3) for s in images] == [28000, 28000]
+    assert [(_u(s, 0x7D, 3), s[0x1D] & 0x1F) for s in images] == [(14000, 1), (14000, 1)]
     assert [s[0x1C] & 0x07 for s in images] == [0, 0]
 
 
@@ -996,7 +1102,7 @@ def test_afe_strip_line_period_halves_from_3600():
     assert MODEL_135I.afe_strip_line_period(7200, 10368) == 15991
 
 
-@pytest.mark.parametrize(("dpi", "exposure", "reg90"), [(1200, 14000, 11000), (7200, 28000, 44000)])
+@pytest.mark.parametrize(("dpi", "exposure", "reg90"), [(1200, 14000, 11000), (7200, 14000, 11000)])
 def test_calibration_strips_run_at_the_image_exposure(scanner, rec, dpi, exposure, reg90):
     scanner.load_holder()
     rec.starts.clear()
@@ -1007,8 +1113,9 @@ def test_calibration_strips_run_at_the_image_exposure(scanner, rec, dpi, exposur
     assert len(strips) == 7  # 2 probes, wide, 2 probes, dark, white
     assert {(_u(s, 0x7D, 3), _u(s, 0x90, 3)) for s in strips} == {(exposure, reg90)}
     assert (_u(image, 0x7D, 3), _u(image, 0x90, 3)) == (exposure, reg90)
-    # Every captured pass has REG_EXPOSURE >= LPERIOD.
-    assert all(_u(s, 0x7D, 3) >= _u(s, 0x28, 3) for s in strips)
+    # Only the 7200 dpi image pass drops lines; the AFE strips never do.
+    assert image[0x1D] & 0x1F == (1 if dpi == 7200 else 0)
+    assert all(s[0x1D] & 0x1F == 0 for s in strips if _u(s, 0x25, 3) == 2)
 
 
 def test_7200_after_3600_runs_its_own_afe_search(scanner, rec):

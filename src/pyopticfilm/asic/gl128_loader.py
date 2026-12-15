@@ -62,7 +62,7 @@ from pyopticfilm.device.tables_135i import (
     feedl_for_move,
     ramp_steps_for_move,
 )
-from pyopticfilm.exceptions import AsicError, MotorTimeoutError, ScanError
+from pyopticfilm.exceptions import AsicError, CalibrationStripStallError, MotorTimeoutError, ScanError
 from pyopticfilm.logging import get_logger
 from pyopticfilm.scan.calib_gl128 import (
     AFE_BLACK_TARGET_COLOR,
@@ -152,6 +152,13 @@ _END_LAMP_POST: tuple[int, ...] = (0x10, 0x00)
 #: lamp pulses, then 65-79 ms before the scan clock. They leave the lamp on.
 _CLOCK_LAMP_PULSES: tuple[int, ...] = (0x20, 0x30, 0x20, 0x30)
 _CLOCK_SWITCH_GAP_S = 0.075
+#: Shortest time from the scan clock command to the next START. On a 135i the
+#: first AFE strip returned no data (status ``0xcd`` until a new ``init()``)
+#: in 13 of 24 opens that started it 135-169 ms after the clock command, and
+#: in none of 16 at 236 ms or more (#166). VueScan and QuickScan start their
+#: first strip about 250 ms after it, having rewritten and read back the
+#: register table in between.
+_SCAN_CLOCK_SETTLE_S = 0.3
 _END_REG01 = 0x22
 #: Interval between status samples while a move runs.
 _MOVE_POLL_S = 0.015
@@ -164,6 +171,12 @@ _SETTLE_S = 0.1
 #: its columns at 0 when the tables went up 3-10 ms after the dark strip, and
 #: clean at 10-21 ms; the captures leave 40-144 ms.
 _UPLOAD_SETTLE_S = 0.1
+#: How long a started AFE strip may take to report data. On a 135i 35 good
+#: strips answered within 0.04 s, and a stalled one never did (#166).
+_STRIP_DATA_WAIT_S = 1.0
+#: After the stop writes of an image pass: motor off and holder off the home
+#: for this long means the park did not start.
+_PARK_START_WAIT_S = 0.5
 
 
 class Gl128Loader(Gl128):
@@ -176,6 +189,8 @@ class Gl128Loader(Gl128):
         self.usb_planar_rgb = False
         #: Holder sensor state at the last :meth:`poll_loader` (``None``: not polled).
         self._holder_seen: bool | None = None
+        #: ``time.monotonic()`` of the last scan clock command (``None``: none yet).
+        self._scan_clock_at: float | None = None
         #: A seek ended on the loader sensor and no eject or init followed.
         self._holder_loaded = False
         #: Where the holder is relative to the loader home, as far as this
@@ -191,6 +206,7 @@ class Gl128Loader(Gl128):
             return
         self._holder_loaded = False
         self._holder_inward = None
+        self._scan_clock_at = None
         super().init(force=force)
         self._reg_cache[HOLDER_SENSOR_REG] = int(self.model.init_regs[HOLDER_SENSOR_REG]) & 0xFF
 
@@ -254,6 +270,19 @@ class Gl128Loader(Gl128):
         for value in _CLOCK_LAMP_PULSES:
             self._write(self.registers.REG_0x03, value)
         time.sleep(_CLOCK_SWITCH_GAP_S)
+
+    def enter_scan_clock(self) -> None:
+        super().enter_scan_clock()
+        self._scan_clock_at = time.monotonic()
+
+    def _wait_scan_clock_settled(self) -> None:
+        """Hold a START until :data:`_SCAN_CLOCK_SETTLE_S` after the scan clock command."""
+        if self._scan_clock_at is None:
+            return
+        remaining = _SCAN_CLOCK_SETTLE_S - (time.monotonic() - self._scan_clock_at)
+        if remaining > 0:
+            logger.debug("GL128 loader waiting %.0f ms for the scan clock to settle", remaining * 1000)
+            time.sleep(remaining)
 
     def _strike_lamp_on(self) -> None:
         self.lamp_on()
@@ -404,7 +433,12 @@ class Gl128Loader(Gl128):
         if not self._feed_in_then_seek_home(timeout_s=timeout_s):
             logger.warning("GL128 loader sensor did not clear on the load feed; ejecting the holder")
             self.eject_holder(timeout_s=timeout_s)
-            raise AsicError("Film holder did not load (loader sensor stayed set); it was ejected.")
+            # An ejected holder that was not taken out reads like a fresh insert
+            # and does not engage on the load feed (135i, #166).
+            raise AsicError(
+                "Film holder did not load (loader sensor stayed set); it was ejected. "
+                "Pull the holder out and insert it again."
+            )
         logger.info("GL128 film holder loaded at the loader home")
 
     def eject_holder(self, *, timeout_s: float = 30.0) -> None:
@@ -470,6 +504,7 @@ class Gl128Loader(Gl128):
         self.wait_motor_idle("before a loader move")
         self._write_many(dict(regs))
         self._upload_fast_slopes(use_slow=use_slow_slope)
+        self._wait_scan_clock_settled()
         self._write(r.REG_START, r.START_GO)
 
     def _wait_move(self, *, timeout_s: float, until_home: bool, steps: int) -> ScannerStatus:
@@ -603,11 +638,45 @@ class Gl128Loader(Gl128):
         steps = int(self.model.feed_to_scan_steps) if scan_steps is None else int(scan_steps)
         self.position_for_frame(feed_steps=steps, scan_regs=dict(scan_regs or {}), timeout_s=timeout_s)
 
+    def _wait_park(self, *, timeout_s: float) -> bool:
+        """Wait for the AGOHOME park after an image pass; False when it did not start.
+
+        A stop that arrives during the feed to the frame ends the move and no
+        park follows: on a 135i the motor went off within 50 ms and the holder
+        stayed inward of the home (#166). A running park keeps the motor on.
+        """
+        deadline = time.monotonic() + timeout_s
+        idle_since: float | None = None
+        while time.monotonic() < deadline:
+            status = self.read_status_reliable()
+            if status.is_at_home and not status.is_motor_enabled:
+                self._park_ok = True
+                return True
+            if self._motor_idle(status):
+                now = time.monotonic()
+                if idle_since is None:
+                    idle_since = now
+                elif now - idle_since >= _PARK_START_WAIT_S:
+                    return False
+            else:
+                idle_since = None
+            time.sleep(_MOVE_POLL_S)
+        raise MotorTimeoutError(f"Carriage did not reach home within {timeout_s:.0f}s (AGOHOME park)")
+
     def stop_motor(self) -> None:
-        """End an image pass the way VueScan does, then wait for the AGOHOME park."""
+        """End an image pass the way VueScan does, then wait for the AGOHOME park.
+
+        When the park does not start (:meth:`_wait_park`), the holder is sought
+        straight back to the loader sensor, as an eject from a frame does.
+        """
         r = self.registers
         if not self._initialized:
             logger.debug("GL128 loader stop_motor before init — nothing to do")
+            return
+        if not self._park_ok:
+            # The park or a move already failed: a second stop (close after a
+            # failed scan) would only wait for the same park again.
+            logger.debug("GL128 loader stop_motor: holder position unknown, not waiting for a park")
             return
         try:
             reg02 = self._reg_cache.get(r.REG_0x02)
@@ -629,11 +698,14 @@ class Gl128Loader(Gl128):
             self._apply_infrared(enabled=False)
             self._set_toggle(enabled=False)
             try:
-                self.wait_until_at_home(timeout_s=60.0)
-                self._settle_after_move()
-                self._reg_cache[r.REG_0x02] = int(reg02) & ~r.AGOHOME
-                self._holder_inward = False
-                logger.info("GL128 loader parked at home after the scan")
+                if self._wait_park(timeout_s=60.0):
+                    self._settle_after_move()
+                    self._reg_cache[r.REG_0x02] = int(reg02) & ~r.AGOHOME
+                    self._holder_inward = False
+                    logger.info("GL128 loader parked at home after the scan")
+                else:
+                    logger.warning("GL128 loader park did not start after the stop; seeking the loader home")
+                    self._seek_home(steps=LOADER_RECOVERY_SEEK_STEPS, timeout_s=60.0)
             except MotorTimeoutError as exc:
                 self._park_ok = False
                 logger.error("GL128 loader did not park at home: %s", exc)
@@ -719,10 +791,8 @@ class Gl128Loader(Gl128):
         regs.update(_STRIP_REGS)
         regs.update(_CALIB_STRIP_A6_A9)
         # The image pass's exposure, so the AFE gains and the shading white are
-        # sized for the light the image will see: 14000 / 0x90 11000 under
-        # Speed2 (every captured strip), 28000 / 44000 at 7200 dpi. 14000 there
-        # is half the image's exposure and shorter than the 15991 full-width
-        # line period, a pairing no captured pass has.
+        # sized for the light the image will see: 14000 / 0x90 11000, as in
+        # every captured strip.
         regs.update(self.model.exposure_regs_for(resolution))
         dummy, clk_a, clk_b = clocks
         regs[0x2B] = int(dummy)
@@ -763,8 +833,14 @@ class Gl128Loader(Gl128):
         for value in _STRIP_CLRCNT_STEPS:
             self._write(r.REG_CLRCNT, value)
         self._write(r.REG_0x01, reg01 | r.SCAN)
+        self._wait_scan_clock_settled()
         self._write(r.REG_START, r.START_GO)
-        self._wait_stationary_data_ready(timeout_s, where=where)
+        try:
+            self._wait_stationary_data_ready(timeout_s, where=where)
+        except ScanError as exc:
+            raise CalibrationStripStallError(
+                f"{exc}. The strip stalled; close the scanner and open it again."
+            ) from exc
         buf = self._read_strip_stream(
             size, chunk_max=65536, stop=lambda: self._write(r.REG_0x01, reg01)
         )
@@ -777,7 +853,7 @@ class Gl128Loader(Gl128):
         self,
         size: int = 0,
         *,
-        timeout_s: float = 5.0,
+        timeout_s: float = _STRIP_DATA_WAIT_S,
         timing=None,
         wide: bool = False,
         resolution: int = 1200,

@@ -14,6 +14,7 @@ from pyopticfilm.device.model_8300i_se import MODEL_8300I_SE
 from pyopticfilm.scan.me_exposure import (
     choose_long_exposure,
     clamp_long_exposure,
+    lit_pixels,
     select_long_exposure,
 )
 from pyopticfilm.scan.session_gl128 import clamp_me_long
@@ -171,3 +172,37 @@ def test_native_cap_never_exceeds_16_bit_table():
     """A model raising the native cap still cannot pass the 64000 table margin."""
     raised = replace(MODEL_8200I_SE, me_long_clamp_max_native=80000)
     assert clamp_me_long(raised, 7200, 85000) == 64000
+
+
+def _frame_in_holder(film: float) -> np.ndarray:
+    """A 100x100 frame: film in the middle 60 columns, holder (7, 0, 0) beside it."""
+    frame = np.zeros((100, 100, 3), dtype=np.uint16)
+    frame[..., 0] = 7
+    frame[:, 20:80, :] = int(film)
+    return frame
+
+
+def test_holder_in_the_window_drives_the_proposal_to_the_cap():
+    decision = select_long_exposure(
+        _frame_in_holder(3000), 14000, adaptive_max=64000, hardware_max=64000
+    )
+    assert decision.dense_p05 == (7.0, 0.0, 0.0)
+    assert decision.selected == 64000
+
+
+def test_lit_pixels_leave_the_holder_out_of_the_metering():
+    from pyopticfilm.device.model_135i import MODEL_135I
+
+    metered = lit_pixels(_frame_in_holder(3000), MODEL_135I.me_meter_floor_dn)
+    assert metered.shape == (6000, 1, 3)
+    decision = select_long_exposure(metered, 14000, adaptive_max=64000, hardware_max=64000)
+    assert decision.dense_p05 == (3000.0, 3000.0, 3000.0)
+    assert decision.selected == round(14000 * 10000 / 3000)
+    assert decision.reason == "adaptive"
+
+
+def test_lit_pixels_without_a_floor_or_without_film_return_the_frame():
+    frame = _frame_in_holder(3000)
+    assert lit_pixels(frame, 0.0) is frame
+    dark = np.zeros((8, 8, 3), dtype=np.uint16)
+    assert lit_pixels(dark, 64.0) is dark

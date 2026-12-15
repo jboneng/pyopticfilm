@@ -32,6 +32,10 @@ class ScannerStuckError(ScanError):
     """The scanner is in a state only a power-cycle clears; do not keep driving it."""
 
 
+class CalibrationStripStallError(ScanError):
+    """A calibration strip returned no data; a new open of the scanner recovers it."""
+
+
 class ScanCancelled(PlustekError):
     """Scan aborted because a cancel flag was set."""
 

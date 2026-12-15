@@ -59,6 +59,8 @@ _IMAGE_PASS_REGS: dict[int, int] = {
 }
 #: ``0x1C``: its low bits carry the scan motor step-time shift.
 _REG_1C = 0x1C
+_REG_1D = 0x1D
+_REG_1D_LINESEL_MASK = 0x1F
 #: Largest raw toggle-mode buffer one pass may need. The buffer is allocated
 #: after the feed and the image START, and splitting it copies both halves, so
 #: the peak is about twice this. A 7200 dpi frame is 1.3 GB and a 3600 dpi
@@ -378,6 +380,10 @@ class Gl128LoaderScanSession(Gl128ScanSession):
         exposure_reg = (cache[0x7D] << 16) | (cache[0x7E] << 8) | cache[0x7F]
         self._set24(cache, r.REG_FEEDL, 1)
 
+        # 7200 dpi below 28000 drops every second line (LINESEL 1), which
+        # the scan motor period accounts for.
+        linesel = int(model.image_linesel_for(dpi, exposure=exposure_reg))
+        cache[_REG_1D] = (int(cache.get(_REG_1D, 0)) & ~_REG_1D_LINESEL_MASK & 0xFF) | linesel
         # Validate the scan motor table before the holder moves. A period
         # above 16 bits (a long pass at 7200 / 3600 dpi) runs with the
         # step-time shift in 0x1C[2:0]; every captured pass has 0.
@@ -391,9 +397,8 @@ class Gl128LoaderScanSession(Gl128ScanSession):
         cache[0xA5] = stepno
         cache[0xAB] = stepno
         if step_shift:
-            logger.warning(
-                "GL128 loader %d dpi scan motor period %d uses step-time shift %d "
-                "(0x1C=0x%02x); not yet verified on 135i hardware",
+            logger.info(
+                "GL128 loader %d dpi scan motor period %d uses step-time shift %d (0x1C=0x%02x)",
                 dpi,
                 channel_exp,
                 step_shift,
@@ -422,7 +427,7 @@ class Gl128LoaderScanSession(Gl128ScanSession):
 
         logger.info(
             "GL128 loader configured %ddpi frame=%s dpiset=%d lincnt=%d str=%d end=%d "
-            "lperiod=%d exposure=%d dvdset=%s",
+            "lperiod=%d exposure=%d linesel=%d dvdset=%s",
             dpi,
             "strip" if self._frame is None else self._frame,
             geometry.register_dpiset,
@@ -431,6 +436,7 @@ class Gl128LoaderScanSession(Gl128ScanSession):
             geometry.pixel_endx,
             lperiod,
             exposure_reg,
+            linesel,
             bool(ready),
         )
 
