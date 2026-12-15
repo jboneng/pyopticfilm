@@ -6,15 +6,15 @@ without a physical device, and how that differs from hardware bring-up.
 Protocol tests **do not** prove that a physical scanner works. Motor timing,
 lamp/AFE analogue behaviour, firmware quirks, and real USB races are out of
 scope. The OpticFilm 8200i SE, OpticFilm 8100 (V2), OpticFilm 8300i SE,
-OpticFilm 7600i v1, OpticFilm 7600i v2, OpticFilm 8200i, and OpticFilm 8100 are
-hardware-tested (`scan_ready=True`). Every other model keeps `scan_ready=False` until it has
+OpticFilm 7600i v1, OpticFilm 7600i v2, OpticFilm 8200i, OpticFilm 8100, and
+OpticFilm 135i are hardware-tested (`scan_ready=True`). Every other model keeps `scan_ready=False` until it has
 produced a real image and a successful park.
 
 ## Support levels
 
 | Level | Meaning |
 |-------|---------|
-| **Hardware tested** | Live scan + park on physical hardware. Currently the 8200i SE, 8100 (V2), 8300i SE, 7600i v1, 7600i v2, 8200i, and 8100. |
+| **Hardware tested** | Live scan + park on physical hardware. Currently the 8200i SE, 8100 (V2), 8300i SE, 7600i v1, 7600i v2, 8200i, 8100, and 135i. |
 | **Protocol validated** | Python USB traffic for a documented setup matches a golden trace, and optical registers match independently computed geometry. A SANE genesys register dump, when present, is an additional oracle. |
 | **Experimental** | Tables and session code exist; `scan()`, `home()`, `park()`, and `calibrate()` stay locked. |
 
@@ -331,7 +331,7 @@ sequences (`usb/fake_gl843_v1.py`). Derived 7200 dpi IR and transformed defaults
 structural/simulation coverage; playback alone does not establish optical accuracy.
 See [opticfilm-7600i-v1.md](opticfilm-7600i-v1.md).
 
-## GL128 (8200i SE, 8100 V2, 8300i SE)
+## GL128 (8200i SE, 8100 V2, 8300i SE, 135i)
 
 Use USB captures → golden traces when converting existing PCAP/PCAPNG files.
 Do not compare the GL128 path to SANE genesys (there is no GL128 command set).
@@ -339,8 +339,16 @@ The 8100 V2 and 8300i SE are capture-derived siblings of the 8200i SE (shared
 `Gl128Common` tables). They do not subclass the SE model class. The 8300i SE
 has IR and is hardware-tested (`scan_ready=True`).
 
-The OpticFilm 135i (`07b3:1436`) is a fourth GL128 leaf, `scan_ready=False`.
-Its boot is checked against the VueScan `vuescan open` capture, and its motor
+The OpticFilm 135i (`07b3:1436`) is a fourth GL128 leaf and is hardware-tested
+(`scan_ready=True`; lock oracles in `tests/model_lock/opticfilm_135i/`). One
+unit ran the sign-off in
+[issue #166](https://github.com/jboneng/pyopticfilm/issues/166): load and
+eject, calibration, frames at 600, 3600 and 7200 dpi, infrared at 600 and
+7200 dpi, a 600 dpi whole strip, Multi-Pass, multi-exposure at 600 and 7200
+dpi, a 3600 dpi crop, and cancel during the frame feed and during the image
+pass. All film was silver black-and-white, so the infrared plane has not been
+checked on colour film; the results and open points are in
+`docs/gl128-model-comparison.md` §11.9. Its boot is checked against the VueScan `vuescan open` capture, and its motor
 tables and per-resolution registers against the captured passes, in
 `tests/test_135i_model.py`. Its film loader and RGB+IR toggle mode run in
 `Gl128Loader` / `Gl128LoaderScanSession`; `tests/test_135i_session.py` checks

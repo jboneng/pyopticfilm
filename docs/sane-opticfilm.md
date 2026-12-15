@@ -4,8 +4,8 @@ This document maps every OpticFilm model in pyopticfilm to the SANE `genesys`
 backend. Scan / home / park / calibrate remain **gated** (`scan_ready=False`)
 until a model is **hardware-tested**. Protocol-validated traces (see
 [scanner-validation.md](scanner-validation.md)) do not flip that gate. The
-GL128 models (8200i SE, 8100 V2, and 8300i SE) and GL843 7600i v1 are
-capture-derived, not completed from SANE. The GL845 7600i v2 uses the
+GL128 models (8200i SE, 8100 V2, 8300i SE, and the 135i film loader) and GL843
+7600i v1 are capture-derived, not completed from SANE, and are hardware-tested. The GL845 7600i v2 uses the
 SANE-derived 8200i tables and is hardware-tested. The GL845 8200i uses the same
 tables with capture-derived motor and sensor overrides and is hardware-tested
 ([notes](opticfilm-8200i.md)). The GL845 8100 has its own capture-derived tables and

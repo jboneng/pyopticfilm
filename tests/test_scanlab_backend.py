@@ -123,25 +123,8 @@ def test_apply_lab_hw_override_real_only():
     real_unlocked = with_hw_override(real_locked, True)
     apply_lab_hw_override(scanner, real_unlocked)
     assert scanner._allow_unvalidated_scan is True
-    # Flatbed GL128 / other models: the override never arms motor moves.
+    # The override never arms motor moves.
     scanner.arm_bringup_motor.assert_not_called()
-
-
-def test_apply_lab_hw_override_arms_film_loader_motor():
-    from pyopticfilm.device.model_135i import MODEL_135I
-
-    scanner = MagicMock()
-    scanner._allow_unvalidated_scan = False
-    locked = with_mock_mode(LabTarget(label="r", model=MODEL_135I, device_id="id"), False)
-    apply_lab_hw_override(scanner, locked)
-    scanner.arm_bringup_motor.assert_not_called()
-    apply_lab_hw_override(scanner, with_mock_mode(with_hw_override(locked, True), True))
-    scanner.arm_bringup_motor.assert_not_called()
-
-    apply_lab_hw_override(scanner, with_hw_override(locked, True))
-    assert scanner._allow_unvalidated_scan is True
-    scanner.arm_bringup_motor.assert_called_once_with()
-    assert "loader motor ARMED" in device_banner(with_hw_override(locked, True))
 
 
 def test_apply_lab_decode_layout_sets_planar():

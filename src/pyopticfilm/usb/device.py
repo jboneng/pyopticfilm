@@ -35,7 +35,7 @@ PID_OPTICFILM_8100_V2 = 0x1824
 # OpticFilm 8300i SE (GL128) — scan-ready in this release (IR capable)
 PID_OPTICFILM_8300I_SE = 0x181F
 
-# OpticFilm 135i (GL128, film loader, RGB+IR) — probe-only until hardware sign-off
+# OpticFilm 135i (GL128, film loader, RGB+IR) — scan-ready in this release
 PID_OPTICFILM_135I = 0x1436
 
 # Other SANE genesys :complete OpticFilm PIDs (probe-only until validated)
@@ -283,7 +283,8 @@ class UsbDeviceHandle:
                 f"This release scans OpticFilm 8200i SE (07b3:1825), "
                 f"OpticFilm 8100 (V2) (07b3:1824), OpticFilm 8300i SE "
                 f"(07b3:181f), OpticFilm 7600i v1 and v2 (07b3:0c3b), "
-                f"OpticFilm 8200i (07b3:130d), and OpticFilm 8100 (07b3:130c); "
+                f"OpticFilm 8200i (07b3:130d), OpticFilm 8100 (07b3:130c), and "
+                f"OpticFilm 135i (07b3:1436); "
                 f"other PIDs may open for probe/status only."
             )
         self.info = info
@@ -314,7 +315,8 @@ class UsbDeviceHandle:
                     "No OpticFilm found. This release scans OpticFilm 8200i SE "
                     "(07b3:1825), OpticFilm 8100 (V2) (07b3:1824), OpticFilm "
                     "8300i SE (07b3:181f), OpticFilm 7600i v1 and v2 (07b3:0c3b), "
-                    "OpticFilm 8200i (07b3:130d), and OpticFilm 8100 (07b3:130c). "
+                    "OpticFilm 8200i (07b3:130d), OpticFilm 8100 (07b3:130c), and "
+                    "OpticFilm 135i (07b3:1436). "
                     "Check cabling and WinUSB binding — see "
                     "docs/windows-setup.md."
                 )

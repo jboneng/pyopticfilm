@@ -99,6 +99,7 @@ def test_create_asic_routing():
 
 
 def test_scan_ready_validate_set():
+    from pyopticfilm.device.model_135i import MODEL_135I
     from pyopticfilm.device.model_8100_v2 import MODEL_8100_V2
     from pyopticfilm.device.model_8200i_se import MODEL_8200I_SE
     from pyopticfilm.device.model_8300i_se import MODEL_8300I_SE
@@ -112,6 +113,7 @@ def test_scan_ready_validate_set():
         id(MODEL_7600I_V2),
         id(MODEL_8200I),
         id(MODEL_8100),
+        id(MODEL_135I),
     }
     for m in KNOWN_MODELS:
         if m in (
@@ -122,6 +124,7 @@ def test_scan_ready_validate_set():
             MODEL_7600I_V2,
             MODEL_8200I,
             MODEL_8100,
+            MODEL_135I,
         ):
             assert m.scan_ready is True
             continue

@@ -4,7 +4,7 @@ PyQt6 bring-up GUI for exercising `pyopticfilm` without NegPy.
 
 Scan Lab is **repo-only** (not shipped on PyPI). Use it to try mock USB for any
 known OpticFilm model, or real scan-ready hardware (8200i SE, 8100 V2, 8300i SE,
-7600i v1, 7600i v2, 8200i, or 8100) when plugged in.
+7600i v1, 7600i v2, 8200i, 8100, or 135i) when plugged in.
 
 It does **not** flip `scan_ready`. Non-scan-ready models stay scan-locked on
 real USB unless you explicitly enable **Override safety HW gate** (lab bring-up
@@ -53,7 +53,7 @@ returns flat levels (lamp-off dark, a visible level and a lower IR level)
 instead of the XY pattern, so calibration validates and the Prescan is a flat
 field.
 
-## Quick start (real scan-ready: 8200i SE / 8100 V2 / 8300i SE / 7600i v1 / 7600i v2 / 8200i / 8100)
+## Quick start (real scan-ready: 8200i SE / 8100 V2 / 8300i SE / 7600i v1 / 7600i v2 / 8200i / 8100 / 135i)
 
 1. Bind the scanner for libusb (Windows: WinUSB via Zadig — see windows-setup).
 2. Click **Refresh devices**. A connected scan-ready unit should appear with
@@ -95,7 +95,7 @@ full-TA high-PPI Scan safe.
 |---------|---------|
 | **Device** | Connected Plustek scanners first, then every known model. |
 | **Run against MOCK** | On (default): fake USB. Off: open the selected connected device. |
-| **Override safety HW gate** | Off (default). On: after a warning, unlock scan/home/park on real USB for models with `scan_ready=False`. On the 135i it also arms the loader motor. Does not flip `scan_ready`. |
+| **Override safety HW gate** | Off (default). On: after a warning, unlock scan/home/park on real USB for models with `scan_ready=False`. Does not flip `scan_ready`. |
 | **Apply calib** | **On** (default). ASIC shading before colour prescan/scan; first run at each PPI/geometry measures once, then reuses `~/.cache/pyopticfilm/calib_v2.json`. Forced off when **Override safety HW gate** is on. |
 | **Clear calib cache** | Deletes cached shading entries; next scan re-measures at home. |
 | **USB planar RGB** | Off = chunky `RGBRGB…` (default). On = planar planes — try this if Prescan is rainbow-striped. |
@@ -275,16 +275,14 @@ with `python -m tools.register_reference` after editing the catalog.
   slot. A frame whose pass would end past the 10-inch loader travel is refused.
 - **Whole strip (panorama)** scans the whole strip in one pass (feed 6414, 66600
   steps, as VueScan's panorama preview); a crop is then a crop of the strip.
-- Multi-exposure and Multi-Pass run as on the flatbed GL128 models (not at
-  7200 dpi); each pass is a fresh feed, and the IR plane comes from the first
-  short pass. The long exposure is filled in (no 135i multi-exposure capture).
-- `scan_ready=False`: on real USB the loader stays locked until **Override
-  safety HW gate** is on. For the 135i the override also arms the loader motor
-  (the banner says **loader motor ARMED**), so **Load holder**, **Eject
-  holder**, Prescan and Scan move the film holder. Flatbed GL128 models are
-  not armed by the override. Not yet run on 135i hardware: keep a hand near
-  the power switch. The override turns **Apply calib** off; the 135i
-  calibration strips are stationary, so it can be turned back on.
+- Multi-exposure and Multi-Pass run as on the flatbed GL128 models; each pass
+  is a fresh feed, and the IR plane comes from the first short pass. At 7200
+  dpi the long pass is limited to exposure 64000.
+- The 135i is scan-ready: on real USB **Load holder**, **Eject holder**,
+  Prescan and Scan work without **Override safety HW gate**. Click **Load
+  holder** before the first Prescan or Scan.
+- After **Eject holder**, pull the holder out and insert it again before the
+  next **Load holder**.
 
 ### Unvalidated non-scan-ready (GL845 7400 v2, …)
 

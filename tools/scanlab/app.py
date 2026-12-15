@@ -715,8 +715,6 @@ class ScanLabWindow(QMainWindow):
                 "This unlocks unverified scan/home/park pipelines against real "
                 "hardware. Motors and the lamp can move on models that are not "
                 "hardware-validated (scan_ready stays False).\n\n"
-                "On the OpticFilm 135i this also arms the loader motor: Load "
-                "holder, Eject holder, Prescan and Scan move the film holder.\n\n"
                 "Keep a hand near the power switch. Continue only if you intend "
                 "to run bring-up on a connected OpticFilm.",
                 QMessageBox.StandardButton.Ok | QMessageBox.StandardButton.Cancel,
