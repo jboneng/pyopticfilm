@@ -456,8 +456,8 @@ def _add_device_args(p: argparse.ArgumentParser) -> None:
     p.add_argument(
         "--override-hw-gate",
         action="store_true",
-        help="real USB only: unlock a model that is not scan_ready (Scan Lab's Override safety HW gate); "
-        "on a film loader this also arms the loader motor. Stay at the scanner.",
+        help="real USB only: unlock a model that is not scan_ready (Scan Lab's Override safety HW gate). "
+        "Stay at the scanner.",
     )
     p.add_argument("--name", default="cli-session")
     p.add_argument("--traceback", action="store_true", help="include a Python traceback in notes on failure")

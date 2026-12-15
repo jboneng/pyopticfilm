@@ -244,8 +244,8 @@ def test_firmware_serial_never_changes_the_135i_boot_map(serial):
     assert gl128_firmware_variant(MODEL_135I, serial) is MODEL_135I
 
 
-def test_135i_is_not_scan_ready():
-    assert model_is_scan_ready(MODEL_135I) is False
+def test_135i_is_scan_ready():
+    assert model_is_scan_ready(MODEL_135I) is True
 
 
 # --- STEPNO (0xA5/0xAB) ---------------------------------------------------------

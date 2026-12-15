@@ -86,7 +86,7 @@ def test_135i_divergent_fields_match_capture_catalog():
     assert m.model == "OpticFilm 135i"
     assert m.usb_product_id == 0x1436
     assert m.supports_infrared is True
-    assert m.scan_ready is False
+    assert m.scan_ready is True
     assert m.resolutions_dpi == (7200, 3600, 1800, 1200, 900, 720, 600, 300, 150)
     # vuescan open: 29 values differ from the SE boot blast, plus 0x114/0x115.
     se_diff = {a for a in INIT_REGS if INIT_REGS[a] != m.init_regs[a]}

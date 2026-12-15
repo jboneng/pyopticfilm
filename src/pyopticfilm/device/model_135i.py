@@ -64,7 +64,11 @@ and the Plustek model INI for this scanner (:mod:`pyopticfilm.device.tables_135i
     is not used for this model.
 
 **scan_ready**
-    ``False``. Nothing here has run on 135i hardware yet.
+    ``True``. One 135i (``bcdDevice=0x0702``) ran load and eject, calibration,
+    frames at 600, 3600 and 7200 dpi (infrared at 600 and 7200), a 600 dpi whole strip,
+    Multi-Pass, multi-exposure at 600 and 7200 dpi, a 3600 dpi crop and cancel
+    recovery (#166). All film was silver black-and-white, so the infrared
+    plane has not been checked on colour film.
 """
 
 from __future__ import annotations
@@ -248,7 +252,7 @@ def _scan_masked(y_dpi: int, *, infrared: bool) -> dict[int, tuple[int, int]]:
 
 @dataclass(frozen=True)
 class Model135i(Gl128Common):
-    """OpticFilm 135i — GL128 film loader with RGB+IR toggle scanning; not scan_ready."""
+    """OpticFilm 135i — GL128 film loader with RGB+IR toggle scanning; hardware-tested."""
 
     #: Motorised film loader with toggle-mode RGB+IR: selects
     #: :class:`~pyopticfilm.asic.gl128_loader.Gl128Loader`, the loader session
@@ -259,7 +263,7 @@ class Model135i(Gl128Common):
     model: str = "OpticFilm 135i"
     usb_product_id: int = 0x1436
     supports_infrared: bool = True
-    scan_ready: bool = False
+    scan_ready: bool = True
     #: The loader feeds film past a fixed sensor, so blue leads green and red
     #: trails: the reverse of the flatbed line order (measured at 600 dpi, #166).
     ld_shift_r: int = 48
@@ -315,8 +319,8 @@ class Model135i(Gl128Common):
     #: The 7200 dpi scan motor period already comes from
     #: :meth:`channel_exposure_for`; nothing extra on top.
     native_image_exposure_factor: int = 1
-    #: Filled: VueScan reads 497664 / 518400 bytes per announce; kept at the
-    #: family's 0xF000 until hardware sign-off.
+    #: VueScan reads 497664 / 518400 bytes per announce; the family's 0xF000
+    #: ran without pauses on a 135i (#166).
     image_read_chunk_bytes: int = 0xF000
     #: Bulk bytes = ``LINCNT`` x one 3-channel sensor line; toggle mode sends
     #: a visible and an IR line per output line.

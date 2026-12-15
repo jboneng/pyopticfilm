@@ -107,7 +107,7 @@ differ; they are not proven to be the SilverFast speed advantage.
 | USB product string | unknown | `Film Scanner (A2F)` | `Film Scanner(A81)` | different |
 | `bcdDevice` | `0x0702` | `0x0702` | `0x0702` (`windows attach` device descriptor) | same |
 | ASIC | GL128 | GL128 | GL128 | same |
-| pyopticfilm `scan_ready` | yes | yes | no (`Model135i` in-tree, `scan_ready=False`) | different |
+| pyopticfilm `scan_ready` | yes | yes | yes (`Model135i`, hardware-tested in #166) | same |
 | Optical resolution | 7200 dpi | 7200 dpi | 7200 dpi | same |
 | Output PPI ladder (SilverFast) | 150…3600 in session 06; 7200 in session 04 | 150, 300, 600, 720, 900, 1200, 1440, 1800, 2400, 3600, 7200 | VueScan only: 600 × 600 (panorama), 1200 × 1200 (preview), 7200 × 7200 | inconclusive |
 | Manual strip feeder | yes | yes | no | different |
@@ -857,7 +857,8 @@ Sources:
 
 Every register program in the captures agrees with the INI. The in-tree leaf
 is `Model135i` (`device/model_135i.py`, tables in `device/tables_135i.py`),
-`scan_ready=False`.
+`scan_ready=True`. The hardware runs are in §11.9; the lock oracles are in
+`tests/model_lock/opticfilm_135i/`.
 
 ### 11.1 Identity
 
@@ -926,8 +927,9 @@ The driver does not use VueScan's 7200 dpi exposure. VueScan calibrates at
 with the AFE gains at 0 (#166), so the shading was flat there. 7200 dpi
 therefore runs exposure 14000 / `0x90` 11000 with `0x1D` LINESEL 1, as the
 flatbed GL128 models do at 7200 dpi: every second line is dropped, the scan
-motor period stays 56000 and the data rate that of 3600 dpi. Not yet
-confirmed on a 135i.
+motor period stays 56000 and the data rate that of 3600 dpi. On a 135i this
+gave AFE gains (41, 31, 37) and a shading white of 50662 / 40833 (visible /
+IR), against gains (0, 0, 0) and 62910 / 50862 at 28000 (#166).
 
 Hardware X resolutions are 7200 and 3600 / D (3600, 1800, 1200, 900, 720,
 600, …). 1440 and 2400 dpi have no native rung and are not in
@@ -1065,21 +1067,40 @@ interrupt endpoint every 190 ms (VueScan's idle interval) and reports
 on the button. VueScan's idle register rewrites (`36=fc 3a=00 33=0e 32=15`)
 are not replayed.
 
-### 11.9 Open gaps (135i)
+### 11.9 Hardware runs and open gaps (135i)
 
-- One full 135i frame so far: load, eject and one 600 dpi IR frame. Whole
-  strip, other resolutions and multi-exposure have not run.
-- The second session stopped in calibration, in two ways, and neither cause
-  is proven. The first AFE strip hung at status `0xcd` until USB was unplugged
-  in 5 of 7 runs, each time 9-15 ms after the load (29-60 ms in the runs that
-  went on). The white strip came back with about half its columns at 0 on both
-  lines whenever the shading tables went up 3-10 ms after the dark strip, and
-  clean at 10-21 ms; `0x32` did not decide it. The driver now waits for the
-  motor bits and 100 ms after every loader move and park, holds every START
-  until 300 ms after the scan clock command (the first strip stalled in 13 of
-  24 opens that started it 135-169 ms after the command and in none of 16 at
-  236 ms or more, 15 of them with this wait; VueScan and QuickScan leave about
-  250 ms), and 100 ms before a shading upload.
+One 135i (`bcdDevice = 0x0702`, macOS, Scan Lab and NegPy) ran the following
+in #166, all on silver black-and-white film:
+
+| Path | Result |
+|------|--------|
+| Load and eject | Work. An ejected holder stays in the slot, reads present and at home, and does not load again until it is pulled out and reinserted |
+| Calibration stall | The first AFE strip returned no data (status `0xcd`) in 13 of 24 opens that started it 135-169 ms after the scan clock command, and in none of 16 at 236 ms or more. With every START held until 300 ms after the command: 0 of 18 opens |
+| Calibration levels | 600 dpi: white 49.7k-50.8k visible, 36.9k-39.0k IR, dark 865-918. 3600 dpi: white 50040 / 40184, dark 922 / 921. 7200 dpi: white 50662 / 40833, AFE gains (41, 31, 37) |
+| 600 dpi | Frame with infrared; whole strip (5550 x 864); Multi-Pass with 2 passes; multi-exposure |
+| 3600 dpi | Frames 0 to 3 in one session (5184 x 5376, feeds 6438 / 17190 / 27942 / 38694), 336 MB in 40 s (8.35 MB/s), longest read gap 76 ms. A 0.25-0.75 crop is 2592 x 2688 and lands 4 rows from its expected place |
+| 7200 dpi | Plain, with infrared and with multi-exposure (10368 x 10752). 161 s at 8.34 MB/s, the 3600 dpi rate; the 64000 long pass 369 s at 3.65 MB/s. No stops or grinding. One 259 ms read gap in one short pass |
+| Odd/even at 7200 dpi | Row shift 0, gain 0.999: the `(4, 0)` unstagger sign is right |
+| Line order | Blue leads and red trails: with `ld_shift_r = 48`, `ld_shift_b = 0` the residual R/B offset is 0 rows |
+| Cancel during the frame feed | The stop ends the feed and no park follows (status `0xe0`). The driver seeks the loader home: 1.7 s from cancel to closed |
+| Cancel 20 s into a 3600 dpi pass | Parks at home 3.3 s later |
+| Rescan after either cancel | Lands 4 rows (0.03 mm) from the session's first frame |
+
+Open:
+
+- Infrared on colour film. Silver film blocks infrared, so these scans show
+  the IR plane as full size, aligned and a separate read (correlation 0.96
+  with each visible channel), not as free of image content.
+- The adaptive long pass chose the 64000 limit in every run. With the holder
+  left out of the metering (`me_meter_floor_dn`), the dense percentile on the
+  test strip was still (47, 16, 25) of 65535, so the limit is expected there;
+  no run has yet chosen a shorter pass.
+- 150, 300, 720, 900, 1200 and 1800 dpi, frames 4 and 5, 3600 dpi with
+  infrared, and a second scanner or holder have not run.
+- The driver waits for the motor bits and 100 ms after every loader move and
+  park, and 100 ms before a shading upload. In an earlier session the white
+  strip came back with about half its columns at 0 whenever the shading
+  tables went up 3-10 ms after the dark strip; the cause is not proven.
 - Shading gain unity `0x4000` is VueScan's first upload on this model
   (`0x06 = 0xF8`); the SE family uses `0x2000` (`0x06 = 0xF0`). Confirm the
   scale on hardware.
@@ -1091,7 +1112,7 @@ are not replayed.
 - `StaggeredLine = 4` (odd/even pixels at 7200 dpi): the host unstaggers
   `(4, 0)` at 7200 dpi on the visible and IR halves (`stagger_y_for`),
   following the sensor column (`stagger_phase = pixel_startx`, 35 on this
-  model). The sign is not yet checked on a 7200 dpi 135i scan.
+  model). 7200 dpi scans of a 135i show no odd/even row shift with it.
 - No 135i multi-exposure capture: the long exposure and its `0x90` are
   filled in, and the proportional `0x90` is a guess for adaptive long
   exposures that are not a whole multiple of the short one. Open: whether the
