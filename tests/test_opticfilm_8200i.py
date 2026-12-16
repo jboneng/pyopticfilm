@@ -293,6 +293,46 @@ def test_7600i_v2_still_homes_in_reverse(tmp_path):
     assert any(regs[0x02] == 0xB4 for regs in _motor_starts(_register_writes(usb)))
 
 
+def test_7600i_v2_second_scan_homes_before_it_moves():
+    """A scan leaves the carriage at the far end; the next one on the session must not feed from there.
+
+    Hardware (issue #186): a second Scan Lab scan reused the cached calibration, skipped the
+    calibration home and fed into the end stop.
+    """
+    usb = MockScannerTransport()
+    asic = create_asic(GenesysUsbProtocol(usb), MODEL_7600I_V2)
+    session = create_session(asic, MODEL_7600I_V2)
+    session.run(resolution=900, apply_calib=False)
+    first = _motor_starts(_register_writes(usb))
+    assert first and all(regs[0x02] != 0xB4 for regs in first)  # started at home: no seek
+    assert not usb.at_home
+
+    session.run(resolution=900, apply_calib=False)
+    second = _motor_starts(_register_writes(usb))[len(first) :]
+    assert second[0][0x02] == 0xB4  # reverse home seek before anything moves forward
+    assert all(regs[0x02] != 0xB4 for regs in second[1:])
+
+
+def test_7600i_v2_scan_does_not_move_when_homing_fails(monkeypatch):
+    usb = MockScannerTransport()
+    asic = create_asic(GenesysUsbProtocol(usb), MODEL_7600I_V2)
+    asic.init()
+    usb.at_home = False
+    before = len(_motor_starts(_register_writes(usb)))
+
+    def no_home(**_kwargs):
+        raise MotorTimeoutError("Head did not reach home")
+
+    monkeypatch.setattr(asic, "home", no_home)
+    try:
+        create_session(asic, MODEL_7600I_V2).run(resolution=900, apply_calib=False)
+    except MotorTimeoutError:
+        pass
+    else:
+        raise AssertionError("expected MotorTimeoutError")
+    assert len(_motor_starts(_register_writes(usb))) == before
+
+
 def test_fast_feed_homes_first_when_not_at_home():
     usb = MockScannerTransport()
     asic = create_asic(GenesysUsbProtocol(usb), MODEL_8200I)
