@@ -258,6 +258,9 @@ class Model135i(Gl128Common):
     #: :class:`~pyopticfilm.asic.gl128_loader.Gl128Loader`, the loader session
     #: and the frame-slot geometry.
     film_loader: ClassVar[bool] = True
+    #: Every pass runs in toggle mode (an IR line before each visible line);
+    #: the loader driver switches it off for a model without infrared.
+    toggle_infrared: ClassVar[bool] = True
 
     name: str = "plustek-opticfilm-135i"
     model: str = "OpticFilm 135i"

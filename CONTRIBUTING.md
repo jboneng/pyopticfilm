@@ -6,7 +6,9 @@ the GL843 OpticFilm 7600i v1, and the GL845
 OpticFilm 7600i v2, OpticFilm 8200i and OpticFilm 8100. The GL128 flatbed models share one driver path (`asic/gl128.py`,
 `scan/session_gl128.py`, geometry, pipeline, calibration). The 135i has its own
 driver and session on top of it (`asic/gl128_loader.py`,
-`scan/session_gl128_loader.py`, `device/model_135i.py`). Slope ROMs are
+`scan/session_gl128_loader.py`, `device/model_135i.py`); the experimental
+OpticFilm 135 (`device/model_135.py`) runs on the same loader driver with
+toggle mode off, so a change there must keep the 135i lock tests green. Slope ROMs are
 leaf-specific (`tables_8200i_se.py` for SE/V2; `tables_8300i_se.py` for 8300i).
 The 7600i v1 uses its own leaf and session (`device/model_7600i_v1.py`,
 `scan/session_7600i_v1.py`). The 7600i v2 is `MODEL_7600I_V2` in

@@ -95,6 +95,8 @@ These matter when sizing the ASIC line buffer:
 | Other GL845 aliases | share 8200i session | wired | False |
 | 7600i v1 (GL843) | capture-derived | live ASIC calibration per scan | **True** |
 | Other GL843 / GL842 | tables only | wired | False |
+| 135i (GL128 film loader) | capture-derived | ASIC shading, two tables | **True** |
+| 135 (GL128 film loader, no IR) | capture-derived (135i sibling) | ASIC shading, one table | False |
 
 ## SANE register fixture workflow
 

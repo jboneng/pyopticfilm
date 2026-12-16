@@ -22,6 +22,7 @@ Support is one of:
 | OpticFilm 8200i | `07b3:130d` | GL845 | **Hardware tested** ([notes](docs/opticfilm-8200i.md)) |
 | OpticFilm 8100 | `07b3:130c` | GL845 | **Hardware tested** ([notes](docs/opticfilm-8100.md)) |
 | OpticFilm 135i | `07b3:1436` | GL128 | **Hardware tested** (film loader, RGB+IR in one pass; [usage](#film-loader-opticfilm-135i), [notes](docs/gl128-model-comparison.md#11-opticfilm-135i-07b31436--capture-synthesis)) |
+| OpticFilm 135 | `07b3:1422` | GL128 | Experimental (film loader, colour only; [notes](docs/gl128-model-comparison.md#12-opticfilm-135-07b31422--experimental)) |
 | OpticFilm 7500i | `07b3:0c13` | GL843 | Experimental |
 | OpticFilm 7400 v1 | `07b3:0c3a` (bcdDevice `0x0400`) | GL843 | Experimental |
 | OpticFilm 7400 v2 | `07b3:0c3a` (bcdDevice `0x0605`) | GL845 | Experimental |
@@ -422,6 +423,7 @@ Code for more OpticFilm variants is included so that enumeration, model selectio
 
 - `model.scan_ready` is `True` only for the eight hardware-tested models
 - `scan()`, `calibrate()`, `home()` and `park()` raise `AsicError` on every other model
+- On the OpticFilm 135 (the 135i's film loader without infrared) `load_holder()` and `eject_holder()` are locked as well; the holder sensor (`holder_present()`) can be read
 - Matching a protocol trace does not make a model hardware-tested
 
 If you own one of these scanners and want to help validate it, open an issue with its exact USB IDs (`bcdDevice` matters for some models) and we can work through a capture-based bring-up. How traces are recorded and compared is in [docs/scanner-validation.md](docs/scanner-validation.md).

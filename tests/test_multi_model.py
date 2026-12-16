@@ -22,6 +22,7 @@ from pyopticfilm.device.select import (
 )
 from pyopticfilm.scan.geometry import compute_geometry
 from pyopticfilm.usb.device import (
+    PID_OPTICFILM_135,
     PID_OPTICFILM_135I,
     PID_OPTICFILM_7200,
     PID_OPTICFILM_7200_V2,
@@ -45,6 +46,7 @@ def test_supported_ids_cover_complete_opticfilm():
         PID_OPTICFILM_8200I_SE,
         PID_OPTICFILM_8300I_SE,
         PID_OPTICFILM_135I,
+        PID_OPTICFILM_135,
         PID_OPTICFILM_7200,
         PID_OPTICFILM_7200I,
         PID_OPTICFILM_7200_V2,
@@ -67,6 +69,7 @@ def test_bcd_disambiguation_7400_and_7600i():
 
 
 def test_simple_pid_aliases():
+    from pyopticfilm.device.model_135 import MODEL_135
     from pyopticfilm.device.model_135i import MODEL_135I
     from pyopticfilm.device.model_8100_v2 import MODEL_8100_V2
     from pyopticfilm.device.model_8200i_se import MODEL_8200I_SE
@@ -78,6 +81,8 @@ def test_simple_pid_aliases():
     assert model_for_device(PID_OPTICFILM_8300I_SE) is MODEL_8300I_SE
     assert model_for_device(PID_OPTICFILM_135I) is MODEL_135I
     assert model_for_device(PID_OPTICFILM_135I, 0x0702) is MODEL_135I
+    assert model_for_device(PID_OPTICFILM_135) is MODEL_135
+    assert model_for_device(PID_OPTICFILM_135, 0x0702) is MODEL_135
     assert model_for_device(PID_OPTICFILM_8100) is MODEL_8100
     assert model_for_device(PID_OPTICFILM_8100_V2) is MODEL_8100_V2
     assert model_for_device(PID_OPTICFILM_7200I) is MODEL_7200I

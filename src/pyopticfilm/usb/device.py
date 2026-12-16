@@ -38,6 +38,9 @@ PID_OPTICFILM_8300I_SE = 0x181F
 # OpticFilm 135i (GL128, film loader, RGB+IR) — scan-ready in this release
 PID_OPTICFILM_135I = 0x1436
 
+# OpticFilm 135 (GL128, film loader, no IR) — experimental, not scan-ready
+PID_OPTICFILM_135 = 0x1422
+
 # Other SANE genesys :complete OpticFilm PIDs (probe-only until validated)
 PID_OPTICFILM_7200 = 0x0807
 PID_OPTICFILM_7200I = 0x0C04
@@ -55,6 +58,7 @@ SUPPORTED_IDS: frozenset[tuple[int, int]] = frozenset(
         (VID_PLUSTEK, PID_OPTICFILM_8100_V2),
         (VID_PLUSTEK, PID_OPTICFILM_8300I_SE),
         (VID_PLUSTEK, PID_OPTICFILM_135I),
+        (VID_PLUSTEK, PID_OPTICFILM_135),
         (VID_PLUSTEK, PID_OPTICFILM_7200),
         (VID_PLUSTEK, PID_OPTICFILM_7200I),
         (VID_PLUSTEK, PID_OPTICFILM_7200_V2),

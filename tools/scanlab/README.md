@@ -95,7 +95,7 @@ full-TA high-PPI Scan safe.
 |---------|---------|
 | **Device** | Connected Plustek scanners first, then every known model. |
 | **Run against MOCK** | On (default): fake USB. Off: open the selected connected device. |
-| **Override safety HW gate** | Off (default). On: after a warning, unlock scan/home/park on real USB for models with `scan_ready=False`. Does not flip `scan_ready`. |
+| **Override safety HW gate** | Off (default). On: after a warning, unlock scan/home/park on real USB for models with `scan_ready=False`. On the experimental 135 it also arms the loader motor. Does not flip `scan_ready`. |
 | **Apply calib** | **On** (default). ASIC shading before colour prescan/scan; first run at each PPI/geometry measures once, then reuses `~/.cache/pyopticfilm/calib_v2.json`. Forced off when **Override safety HW gate** is on. |
 | **Clear calib cache** | Deletes cached shading entries; next scan re-measures at home. |
 | **USB planar RGB** | Off = chunky `RGBRGB…` (default). On = planar planes — try this if Prescan is rainbow-striped. |
@@ -283,6 +283,22 @@ with `python -m tools.register_reference` after editing the catalog.
   holder** before the first Prescan or Scan.
 - After **Eject holder**, pull the holder out and insert it again before the
   next **Load holder**.
+
+### OpticFilm 135 (film loader, experimental)
+
+- The 135 is the 135i's loader without infrared: the same **Frame**, **Load
+  holder** and **Eject holder** controls, no **IR pass**, and resolutions up
+  to 3600 dpi. On MOCK pick `OpticFilm 135 (GL128)`.
+- `scan_ready=False`: on real USB the loader stays locked until **Override
+  safety HW gate** is on. For the 135 the override also arms the loader motor
+  (the banner says **loader motor ARMED**), so **Load holder**, **Eject
+  holder**, Prescan and Scan move the film holder. Flatbed GL128 models are
+  not armed by the override. Not yet run on 135 hardware: keep a hand near
+  the power switch. The override turns **Apply calib** off; the calibration
+  strips are stationary, so it can be turned back on.
+- **Whole strip** starts at the loader home with no positioning feed and
+  covers 10 inches, as the one captured 135 pass does. Frame positions are
+  the 135i's and have not been checked on a 135.
 
 ### Unvalidated non-scan-ready (GL845 7400 v2, …)
 
