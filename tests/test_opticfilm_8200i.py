@@ -365,6 +365,53 @@ def test_7600i_v2_zmod_unchanged_where_it_already_scanned():
     assert _zmod_and_lperiod(14000, 2, 338)[:2] == (2204, 2204)
 
 
+def _away_from_home_7600i_v2(monkeypatch, motor_states):
+    """A 7600i v2 ASIC away from home whose motor reads ``motor_states`` (then stopped)."""
+    usb = MockScannerTransport()
+    asic = create_asic(GenesysUsbProtocol(usb), MODEL_7600I_V2)
+    asic.init()
+    usb.at_home = False
+    states = iter(motor_states)
+    seen = {"stopped": False, "seek_on_running_motor": False, "seeks": 0}
+
+    def is_motor_stopped():
+        stopped = next(states, True)
+        seen["stopped"] = seen["stopped"] or stopped
+        return stopped
+
+    start_seek = asic._start_home_seek
+
+    def spy_seek():
+        seen["seeks"] += 1
+        seen["seek_on_running_motor"] = seen["seek_on_running_motor"] or not seen["stopped"]
+        start_seek()
+
+    monkeypatch.setattr(asic, "is_motor_stopped", is_motor_stopped)
+    monkeypatch.setattr(asic, "_start_home_seek", spy_seek)
+    return usb, asic, seen
+
+
+def test_home_waits_for_a_running_motor_before_the_reverse_seek(monkeypatch):
+    """Hardware (issue #186): a cancel during the pre-feed left the feed running, and the reverse
+    seek started on the moving motor; the carriage ground."""
+    usb, asic, seen = _away_from_home_7600i_v2(monkeypatch, [False, False, False, False])
+    asic.home()
+    assert seen["seeks"] == 1 and not seen["seek_on_running_motor"]
+    assert any(regs[0x02] == 0xB4 for regs in _motor_starts(_register_writes(usb)))
+
+
+def test_home_does_not_seek_while_the_motor_keeps_running(monkeypatch):
+    usb, asic, seen = _away_from_home_7600i_v2(monkeypatch, [False] * 1000)
+    try:
+        asic.home(timeout_s=0.3)
+    except MotorTimeoutError:
+        pass
+    else:
+        raise AssertionError("expected MotorTimeoutError")
+    assert seen["seeks"] == 0
+    assert all(regs[0x02] != 0xB4 for regs in _motor_starts(_register_writes(usb)))
+
+
 def test_fast_feed_homes_first_when_not_at_home():
     usb = MockScannerTransport()
     asic = create_asic(GenesysUsbProtocol(usb), MODEL_8200I)
