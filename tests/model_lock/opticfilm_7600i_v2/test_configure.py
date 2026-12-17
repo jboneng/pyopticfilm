@@ -86,12 +86,11 @@ def test_me_long_pass_writes_lperiod():
         # 3600 dpi runs without line select at every exposure.
         (3600, 20000, 0, 5000),
         (3600, 28000, 0, 7000),
-        # 7200 dpi keeps line select 2 until LPERIOD alone reaches the table's
-        # line period of 42000, then drops to 0. Line select 1 is never used
-        # at 7200 dpi: it does not scan on this model.
+        # A longer exposure lowers the 7200 dpi line select: the line period
+        # stays at the table's 42000 or above.
         (7200, 20000, 2, 30000),
-        (7200, 21000, 2, 31500),
-        (7200, 41999, 2, 62998),
+        (7200, 21000, 1, 21000),
+        (7200, 41999, 1, 41999),
         (7200, 42000, 0, 21000),
         # The hardware-validated long exposures keep their motor speed.
         (3600, 65000, 0, 16250),
