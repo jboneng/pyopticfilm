@@ -30,6 +30,12 @@ usbmon captures of a 135i and the Plustek model INI
   stationary white), and shading fills two banks.
 * **Depth**: ``0x33`` stays ``0x0E`` and ``0xAF`` is the ramp count, so the
   family ``DEPTH16`` pair is never written.
+
+A loader model without infrared (OpticFilm 135, ``toggle_infrared`` False on
+the model) uses the same moves and sensors with toggle mode off: the IR LED
+and toggle bit are never set, a strip or pass has one sensor line per output
+line (one-line AFE strips, 128-line dark and white strips) and shading fills
+the single bank at ``0x10014000``.
 """
 
 from __future__ import annotations
@@ -62,7 +68,7 @@ from pyopticfilm.device.tables_135i import (
     feedl_for_move,
     ramp_steps_for_move,
 )
-from pyopticfilm.exceptions import AsicError, MotorTimeoutError, ScanError
+from pyopticfilm.exceptions import AsicError, CalibrationStripStallError, MotorTimeoutError, ScanError
 from pyopticfilm.logging import get_logger
 from pyopticfilm.scan.calib_gl128 import (
     AFE_BLACK_TARGET_COLOR,
@@ -83,16 +89,21 @@ from pyopticfilm.scan.calib_gl128_loader import (
     AFE_LINE_GAIN,
     AFE_PROBE_PIXELS,
     AFE_STRIP_LINES,
+    AFE_STRIP_LINES_SINGLE,
     AHB_SHADING_IR,
+    AHB_SHADING_SINGLE,
     AHB_SHADING_VISIBLE,
     SHADING_LINES,
+    SHADING_LINES_SINGLE,
     SHADING_WHITE_TARGET_IR,
     SHADING_WHITE_TARGET_VISIBLE,
     afe_strip_clocks,
+    check_single_shading_blob,
     lit_channel_peaks,
     measured_shading_table,
     optical_black_means,
     shading_gains_from_white,
+    single_column_means,
     split_shading_blob,
     strip_bytes,
     strip_column_means,
@@ -110,6 +121,7 @@ _REG_TOGGLE = 0x19
 _TOGGLE_BIT = 0x08
 _REG_SHUTTER = 0x15
 _SHUTTER_BIT = 0x10
+_REG_06 = 0x06
 _REG_09 = 0x09
 #: Registers the light state owns: never rewritten from a register table.
 LIVE_REGS: frozenset[int] = frozenset({0x03, HOLDER_SENSOR_REG, 0x37})
@@ -152,6 +164,13 @@ _END_LAMP_POST: tuple[int, ...] = (0x10, 0x00)
 #: lamp pulses, then 65-79 ms before the scan clock. They leave the lamp on.
 _CLOCK_LAMP_PULSES: tuple[int, ...] = (0x20, 0x30, 0x20, 0x30)
 _CLOCK_SWITCH_GAP_S = 0.075
+#: Shortest time from the scan clock command to the next START. On a 135i the
+#: first AFE strip returned no data (status ``0xcd`` until a new ``init()``)
+#: in 13 of 24 opens that started it 135-169 ms after the clock command, and
+#: in none of 16 at 236 ms or more (#166). VueScan and QuickScan start their
+#: first strip about 250 ms after it, having rewritten and read back the
+#: register table in between.
+_SCAN_CLOCK_SETTLE_S = 0.3
 _END_REG01 = 0x22
 #: Interval between status samples while a move runs.
 _MOVE_POLL_S = 0.015
@@ -164,18 +183,31 @@ _SETTLE_S = 0.1
 #: its columns at 0 when the tables went up 3-10 ms after the dark strip, and
 #: clean at 10-21 ms; the captures leave 40-144 ms.
 _UPLOAD_SETTLE_S = 0.1
+#: How long a started AFE strip may take to report data. On a 135i 35 good
+#: strips answered within 0.04 s, and a stalled one never did (#166).
+_STRIP_DATA_WAIT_S = 1.0
+#: After the stop writes of an image pass: motor off and holder off the home
+#: for this long means the park did not start.
+_PARK_START_WAIT_S = 0.5
 
 
 class Gl128Loader(Gl128):
-    """GL128 film-loader driver (OpticFilm 135i)."""
+    """GL128 film-loader driver (OpticFilm 135i; OpticFilm 135 without toggle mode)."""
 
     def __init__(self, protocol, model: Gl128Model) -> None:  # type: ignore[no-untyped-def]
         super().__init__(protocol, model)
+        #: Toggle mode (an IR line before every visible line). False on a
+        #: loader model without infrared: one sensor line per output line.
+        self._toggle = bool(getattr(model, "toggle_infrared", True))
+        self._afe_lines = AFE_STRIP_LINES if self._toggle else AFE_STRIP_LINES_SINGLE
+        self._shading_lines = SHADING_LINES if self._toggle else SHADING_LINES_SINGLE
         #: Toggle mode keeps the visible and IR halves of every line apart, so
         #: USB is always chunky per line.
         self.usb_planar_rgb = False
         #: Holder sensor state at the last :meth:`poll_loader` (``None``: not polled).
         self._holder_seen: bool | None = None
+        #: ``time.monotonic()`` of the last scan clock command (``None``: none yet).
+        self._scan_clock_at: float | None = None
         #: A seek ended on the loader sensor and no eject or init followed.
         self._holder_loaded = False
         #: Where the holder is relative to the loader home, as far as this
@@ -191,6 +223,7 @@ class Gl128Loader(Gl128):
             return
         self._holder_loaded = False
         self._holder_inward = None
+        self._scan_clock_at = None
         super().init(force=force)
         self._reg_cache[HOLDER_SENSOR_REG] = int(self.model.init_regs[HOLDER_SENSOR_REG]) & 0xFF
 
@@ -218,9 +251,13 @@ class Gl128Loader(Gl128):
 
     def _apply_infrared(self, *, enabled: bool) -> None:
         """IR LED on ``0x32`` bit 5; ``0x37`` keeps its boot value."""
+        if not self._toggle:
+            return
         self._write_bits(HOLDER_SENSOR_REG, _IR_LED_BIT, _IR_LED_BIT if enabled else 0)
 
     def _set_toggle(self, *, enabled: bool) -> None:
+        if not self._toggle:
+            return
         self._write_bits(_REG_TOGGLE, _TOGGLE_BIT, _TOGGLE_BIT if enabled else 0)
 
     def lamp_on(self) -> None:
@@ -228,13 +265,14 @@ class Gl128Loader(Gl128):
 
         The scan method does not change the light: the visible and IR lines
         of one pass need both sources (VueScan: ``03=30``, ``19`` bit 3,
-        ``32`` bit 5 on every lit pass).
+        ``32`` bit 5 on every lit pass). Without toggle mode only the white
+        lamp is switched.
         """
         r = self.registers
         self._write(r.REG_0x03, r.XPASEL | r.LAMPPWR)
         self._set_toggle(enabled=True)
         self._apply_infrared(enabled=True)
-        logger.info("GL128 loader lamp + IR LED on (toggle)")
+        logger.info("GL128 loader lamp + IR LED on (toggle)" if self._toggle else "GL128 loader lamp on")
 
     def lamp_off(self) -> None:
         if not self._initialized:
@@ -255,8 +293,35 @@ class Gl128Loader(Gl128):
             self._write(self.registers.REG_0x03, value)
         time.sleep(_CLOCK_SWITCH_GAP_S)
 
+    def enter_scan_clock(self) -> None:
+        super().enter_scan_clock()
+        self._scan_clock_at = time.monotonic()
+
+    def _wait_scan_clock_settled(self) -> None:
+        """Hold a START until :data:`_SCAN_CLOCK_SETTLE_S` after the scan clock command."""
+        if self._scan_clock_at is None:
+            return
+        remaining = _SCAN_CLOCK_SETTLE_S - (time.monotonic() - self._scan_clock_at)
+        if remaining > 0:
+            logger.debug("GL128 loader waiting %.0f ms for the scan clock to settle", remaining * 1000)
+            time.sleep(remaining)
+
     def _strike_lamp_on(self) -> None:
         self.lamp_on()
+
+    def _upload_fast_slopes(self, *, use_slow: bool = False, reg06: int | None = None) -> None:
+        """Upload the loader-move ramp.
+
+        A model with ``loader_ramps_follow_timing`` (OpticFilm 135) has one
+        ramp computed for the boot timing and one for the scan timing, and
+        takes the one matching ``0x06`` as it stands (``reg06`` when the
+        caller is about to write it), whatever the kind of move.
+        """
+        if getattr(self.model, "loader_ramps_follow_timing", False):
+            if reg06 is None:
+                reg06 = int(self.protocol.read_register(_REG_06))
+            use_slow = (int(reg06) & 0xFF) == (int(self.model.init_regs[_REG_06]) & 0xFF)
+        super()._upload_fast_slopes(use_slow=use_slow)
 
     def apply_timing_gpio(self, resolution: int) -> None:
         """``0x32`` bit 7 for the timing set of ``resolution`` (``Speed2`` sets it)."""
@@ -404,7 +469,12 @@ class Gl128Loader(Gl128):
         if not self._feed_in_then_seek_home(timeout_s=timeout_s):
             logger.warning("GL128 loader sensor did not clear on the load feed; ejecting the holder")
             self.eject_holder(timeout_s=timeout_s)
-            raise AsicError("Film holder did not load (loader sensor stayed set); it was ejected.")
+            # An ejected holder that was not taken out reads like a fresh insert
+            # and does not engage on the load feed (135i, #166).
+            raise AsicError(
+                "Film holder did not load (loader sensor stayed set); it was ejected. "
+                "Pull the holder out and insert it again."
+            )
         logger.info("GL128 film holder loaded at the loader home")
 
     def eject_holder(self, *, timeout_s: float = 30.0) -> None:
@@ -470,6 +540,7 @@ class Gl128Loader(Gl128):
         self.wait_motor_idle("before a loader move")
         self._write_many(dict(regs))
         self._upload_fast_slopes(use_slow=use_slow_slope)
+        self._wait_scan_clock_settled()
         self._write(r.REG_START, r.START_GO)
 
     def _wait_move(self, *, timeout_s: float, until_home: bool, steps: int) -> ScannerStatus:
@@ -582,6 +653,14 @@ class Gl128Loader(Gl128):
                 0x3F: steps & 0xFF,
             }
         )
+        if steps <= 0:
+            # The pass starts at the loader home (a whole strip on a model
+            # whose strip slot begins there): nothing to feed.
+            # The park after the pass still uses the move ramp.
+            logger.info("GL128 loader pass starts at the loader home (no frame feed)")
+            self._holder_inward = True
+            self._upload_fast_slopes(reg06=scan_regs.get(_REG_06))
+            return
         logger.info("GL128 loader frame feed FEEDL=%d from home (status 0x%02x)", steps, start.raw)
         self._holder_inward = True
         self._start_move(regs, use_slow_slope=False)
@@ -603,11 +682,45 @@ class Gl128Loader(Gl128):
         steps = int(self.model.feed_to_scan_steps) if scan_steps is None else int(scan_steps)
         self.position_for_frame(feed_steps=steps, scan_regs=dict(scan_regs or {}), timeout_s=timeout_s)
 
+    def _wait_park(self, *, timeout_s: float) -> bool:
+        """Wait for the AGOHOME park after an image pass; False when it did not start.
+
+        A stop that arrives during the feed to the frame ends the move and no
+        park follows: on a 135i the motor went off within 50 ms and the holder
+        stayed inward of the home (#166). A running park keeps the motor on.
+        """
+        deadline = time.monotonic() + timeout_s
+        idle_since: float | None = None
+        while time.monotonic() < deadline:
+            status = self.read_status_reliable()
+            if status.is_at_home and not status.is_motor_enabled:
+                self._park_ok = True
+                return True
+            if self._motor_idle(status):
+                now = time.monotonic()
+                if idle_since is None:
+                    idle_since = now
+                elif now - idle_since >= _PARK_START_WAIT_S:
+                    return False
+            else:
+                idle_since = None
+            time.sleep(_MOVE_POLL_S)
+        raise MotorTimeoutError(f"Carriage did not reach home within {timeout_s:.0f}s (AGOHOME park)")
+
     def stop_motor(self) -> None:
-        """End an image pass the way VueScan does, then wait for the AGOHOME park."""
+        """End an image pass the way VueScan does, then wait for the AGOHOME park.
+
+        When the park does not start (:meth:`_wait_park`), the holder is sought
+        straight back to the loader sensor, as an eject from a frame does.
+        """
         r = self.registers
         if not self._initialized:
             logger.debug("GL128 loader stop_motor before init — nothing to do")
+            return
+        if not self._park_ok:
+            # The park or a move already failed: a second stop (close after a
+            # failed scan) would only wait for the same park again.
+            logger.debug("GL128 loader stop_motor: holder position unknown, not waiting for a park")
             return
         try:
             reg02 = self._reg_cache.get(r.REG_0x02)
@@ -629,11 +742,14 @@ class Gl128Loader(Gl128):
             self._apply_infrared(enabled=False)
             self._set_toggle(enabled=False)
             try:
-                self.wait_until_at_home(timeout_s=60.0)
-                self._settle_after_move()
-                self._reg_cache[r.REG_0x02] = int(reg02) & ~r.AGOHOME
-                self._holder_inward = False
-                logger.info("GL128 loader parked at home after the scan")
+                if self._wait_park(timeout_s=60.0):
+                    self._settle_after_move()
+                    self._reg_cache[r.REG_0x02] = int(reg02) & ~r.AGOHOME
+                    self._holder_inward = False
+                    logger.info("GL128 loader parked at home after the scan")
+                else:
+                    logger.warning("GL128 loader park did not start after the stop; seeking the loader home")
+                    self._seek_home(steps=LOADER_RECOVERY_SEEK_STEPS, timeout_s=60.0)
             except MotorTimeoutError as exc:
                 self._park_ok = False
                 logger.error("GL128 loader did not park at home: %s", exc)
@@ -719,10 +835,8 @@ class Gl128Loader(Gl128):
         regs.update(_STRIP_REGS)
         regs.update(_CALIB_STRIP_A6_A9)
         # The image pass's exposure, so the AFE gains and the shading white are
-        # sized for the light the image will see: 14000 / 0x90 11000 under
-        # Speed2 (every captured strip), 28000 / 44000 at 7200 dpi. 14000 there
-        # is half the image's exposure and shorter than the 15991 full-width
-        # line period, a pairing no captured pass has.
+        # sized for the light the image will see: 14000 / 0x90 11000, as in
+        # every captured strip.
         regs.update(self.model.exposure_regs_for(resolution))
         dummy, clk_a, clk_b = clocks
         regs[0x2B] = int(dummy)
@@ -763,8 +877,14 @@ class Gl128Loader(Gl128):
         for value in _STRIP_CLRCNT_STEPS:
             self._write(r.REG_CLRCNT, value)
         self._write(r.REG_0x01, reg01 | r.SCAN)
+        self._wait_scan_clock_settled()
         self._write(r.REG_START, r.START_GO)
-        self._wait_stationary_data_ready(timeout_s, where=where)
+        try:
+            self._wait_stationary_data_ready(timeout_s, where=where)
+        except ScanError as exc:
+            raise CalibrationStripStallError(
+                f"{exc}. The strip stalled; close the scanner and open it again."
+            ) from exc
         buf = self._read_strip_stream(
             size, chunk_max=65536, stop=lambda: self._write(r.REG_0x01, reg01)
         )
@@ -777,13 +897,13 @@ class Gl128Loader(Gl128):
         self,
         size: int = 0,
         *,
-        timeout_s: float = 5.0,
+        timeout_s: float = _STRIP_DATA_WAIT_S,
         timing=None,
         wide: bool = False,
         resolution: int = 1200,
         after_wide: bool = False,
     ) -> bytes:
-        """One two-line AFE strip: the 512-pixel probe, or the full width with ``wide``.
+        """One AFE strip (two lines in toggle mode): the 512-pixel probe, or the full width with ``wide``.
 
         ``after_wide``: a probe that follows the wide strip keeps the wide
         strip's ``LPERIOD`` and ``0x2B``, as VueScan (1200) and QuickScan (600,
@@ -802,7 +922,7 @@ class Gl128Loader(Gl128):
         regs = self._strip_regs(
             resolution=resolution,
             pixels=pixels,
-            lines=AFE_STRIP_LINES,
+            lines=self._afe_lines,
             strpixel=WINDOW_ORIGIN,
             endpixel=WINDOW_ORIGIN + pixels,
             dpiset=AFE_DPISET,
@@ -813,7 +933,7 @@ class Gl128Loader(Gl128):
         self.apply_timing_gpio(resolution)
         return self._acquire_loader_strip(
             regs,
-            size=strip_bytes(pixels, AFE_STRIP_LINES),
+            size=strip_bytes(pixels, self._afe_lines),
             dvdset=False,
             where="AFE strip",
             timeout_s=timeout_s,
@@ -833,7 +953,7 @@ class Gl128Loader(Gl128):
         for code in (AFE_OFFSET_PROBE_LOW, AFE_OFFSET_PROBE_HIGH):
             self.apply_frontend(AfeFrontend(gains=gains, offsets=(code, code, code)))
             strip = self.acquire_afe_strip(resolution=resolution, after_wide=after_wide)
-            black.append(optical_black_means(strip))
+            black.append(optical_black_means(strip, lines=self._afe_lines))
         solved = offsets_for_black_level(black[0], black[1], target)
         offsets = tuple(fallback[c] if v is None else v for c, v in enumerate(solved))
         if None in solved:
@@ -874,7 +994,7 @@ class Gl128Loader(Gl128):
         self.apply_frontend(AfeFrontend(gains=zero, offsets=_encode_offsets(pre)))
         wide_pixels = self.model.full_width_units(dpi)
         wide = self.acquire_afe_strip(wide=True, resolution=dpi)
-        peaks = lit_channel_peaks(wide, pixels=wide_pixels)
+        peaks = lit_channel_peaks(wide, pixels=wide_pixels, lines=self._afe_lines)
         gains = coarse_gains_from_wide_means(peaks, targets=(AFE_LINE_GAIN,) * 3)
         offsets = self._probe_black(
             gains,
@@ -903,7 +1023,16 @@ class Gl128Loader(Gl128):
         return result
 
     def upload_shading_table(self, blob: bytes) -> None:
-        """Write a two-bank blob: IR to ``0x10014000``, visible to ``0x10034000``."""
+        """Write a two-bank blob: IR to ``0x10014000``, visible to ``0x10034000``.
+
+        Without toggle mode the blob is the one table, written to ``0x10014000``.
+        """
+        if not self._toggle:
+            table = check_single_shading_blob(bytes(blob))
+            time.sleep(_UPLOAD_SETTLE_S)
+            self.protocol.write_ahb(AHB_SHADING_SINGLE, table)
+            logger.info("GL128 loader uploaded shading table (%d bytes)", len(table))
+            return
         ir, visible = split_shading_blob(bytes(blob))
         time.sleep(_UPLOAD_SETTLE_S)
         self.protocol.write_ahb(AHB_SHADING_IR, ir)
@@ -918,11 +1047,16 @@ class Gl128Loader(Gl128):
         endpixel: int,
         dpiset: int,
         dvdset: bool = False,
-        lines: int = SHADING_LINES,
+        lines: int | None = None,
         timeout_s: float = 30.0,
         pixels: int | None = None,
     ) -> bytes:
-        """256-line dark (``dvdset=False``) or white strip through the image window."""
+        """256-line dark (``dvdset=False``) or white strip through the image window.
+
+        ``lines`` defaults to 256 in toggle mode and 128 without it.
+        """
+        if lines is None:
+            lines = self._shading_lines
         span = int(endpixel) - int(strpixel)
         n = int(pixels) if pixels is not None else span // self.model.sensor_units_per_pixel(resolution)
         regs = self._strip_regs(
@@ -984,6 +1118,8 @@ class Gl128Loader(Gl128):
         self.last_color_shading_host_ok = False
         if self.last_afe is not None:
             self.apply_frontend(self.last_afe)
+        if not self._toggle:
+            return self._run_single_bank_shading(resolution=resolution, window=window)
 
         self._reassert_lamp_off()
         time.sleep(COLOR_SHADING_DARK_SETTLE_S)
@@ -1036,6 +1172,61 @@ class Gl128Loader(Gl128):
             self.last_color_shading_host_ok = True
         logger.warning(
             "GL128 loader shading rejected (%s); DVDSET left off, unity tables kept, host_stretch=%s",
+            reason,
+            strip_ok,
+        )
+        return unity
+
+    def _run_single_bank_shading(self, *, resolution: int, window: Mapping[str, int]) -> bytes:
+        """Shading without toggle mode: dark -> unity table -> white -> measured table.
+
+        Every line of the 128-line strips is a visible line and the one table
+        goes to ``0x10014000``. The white target is the toggle-mode visible
+        bank's (no table of the vendor's was measured on this layout).
+        """
+        n = int(window["pixels"])
+        lines = self._shading_lines
+        self._reassert_lamp_off()
+        time.sleep(COLOR_SHADING_DARK_SETTLE_S)
+        dark_raw = self.acquire_shading_strip(resolution=resolution, **window)
+        dark = single_column_means(dark_raw, pixels=n, lines=lines)
+        unity = unity_shading_table(dark)
+        self.upload_shading_table(unity)
+
+        self.lamp_on()
+        time.sleep(0.5)
+        white_raw = self.acquire_shading_strip(resolution=resolution, dvdset=True, **window)
+        white = single_column_means(white_raw, pixels=n, lines=lines)
+        gains = shading_gains_from_white(white, target=SHADING_WHITE_TARGET_VISIBLE)
+
+        strip_ok, reason = validate_color_shading_strip(dark, white, acquire_width=n)
+        ok = strip_ok
+        if ok:
+            ok, reason = validate_gains(gains)
+        self._require_carriage_at_home("ASIC shading end")
+        if ok:
+            blob = measured_shading_table(dark, gains)
+            self.upload_shading_table(blob)
+            self.asic_shading_ready = True
+            self.last_color_shading_reject_reason = None
+            logger.info(
+                "GL128 loader shading ready dpi=%d pixels=%d window=%d..%d dpiset=%d dark=%.0f white=%.0f",
+                resolution,
+                n,
+                int(window["strpixel"]),
+                int(window["endpixel"]),
+                int(window["dpiset"]),
+                shading_columns_mean(dark),
+                shading_columns_mean(white),
+            )
+            return blob
+        self.last_color_shading_reject_reason = reason
+        if strip_ok:
+            self.last_host_calib_dark = [(int(c[0]), int(c[1]), int(c[2])) for c in dark]
+            self.last_host_calib_white = [(int(c[0]), int(c[1]), int(c[2])) for c in white]
+            self.last_color_shading_host_ok = True
+        logger.warning(
+            "GL128 loader shading rejected (%s); DVDSET left off, unity table kept, host_stretch=%s",
             reason,
             strip_ok,
         )

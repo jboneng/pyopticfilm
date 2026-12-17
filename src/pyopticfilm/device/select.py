@@ -11,6 +11,7 @@ from pyopticfilm.asic.gl842 import Gl842
 from pyopticfilm.asic.gl843 import Gl843
 from pyopticfilm.asic.gl843_v1 import Gl843V1
 from pyopticfilm.asic.gl845 import Gl845
+from pyopticfilm.device.model_135 import MODEL_135
 from pyopticfilm.device.model_135i import MODEL_135I
 from pyopticfilm.device.model_7200 import MODEL_7200
 from pyopticfilm.device.model_7200i import MODEL_7200_V2, MODEL_7200I
@@ -27,6 +28,7 @@ from pyopticfilm.device.protocol import FilmModel
 from pyopticfilm.device.tables_8200i import LINE_SELECT_8200I
 from pyopticfilm.exceptions import UnsupportedDeviceError
 from pyopticfilm.usb.device import (
+    PID_OPTICFILM_135,
     PID_OPTICFILM_135I,
     PID_OPTICFILM_7200,
     PID_OPTICFILM_7200_V2,
@@ -110,6 +112,7 @@ KNOWN_MODELS: tuple[FilmModel, ...] = (
     MODEL_8100_V2,
     MODEL_8300I_SE,
     MODEL_135I,
+    MODEL_135,
 )
 
 __all__ = [
@@ -166,6 +169,8 @@ def model_for_device(product_id: int, bcd_device: int = 0) -> FilmModel:
         return MODEL_8300I_SE
     if product_id == PID_OPTICFILM_135I:
         return MODEL_135I
+    if product_id == PID_OPTICFILM_135:
+        return MODEL_135
     raise UnsupportedDeviceError(f"No model mapping for product_id=0x{product_id:04x}")
 
 

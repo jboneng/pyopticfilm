@@ -65,16 +65,18 @@ def test_scan_motor_period_matches_captures():
     assert MODEL_135I.channel_exposure_for(1200) == 4666
     assert MODEL_135I.channel_exposure_for(600) == 2333
     assert MODEL_135I.channel_exposure_for(7200, exposure=28000) == 56000
-    # 7200 dpi runs exposure 28000 (multiplier 2) by default, 0x90 = 44000.
+    # 7200 dpi runs exposure 14000 with LINESEL 1: the same period, 56000.
     assert MODEL_135I.channel_exposure_for(7200) == 56000
-    assert MODEL_135I.image_exposure_for(1200) == 14000
+    assert MODEL_135I.image_exposure_for(1200) == MODEL_135I.image_exposure_for(7200) == 14000
+    assert [MODEL_135I.image_linesel_for(7200, exposure=e) for e in (14000, 27999, 28000, 64000)] == [1, 1, 0, 0]
+    assert [MODEL_135I.image_linesel_for(dpi, exposure=14000) for dpi in (600, 1200, 3600)] == [0, 0, 0]
     regs = MODEL_135I.exposure_regs_for(7200)
-    assert (regs[0x7D], regs[0x7E], regs[0x7F]) == (0x00, 0x6D, 0x60)
-    assert (regs[0x90], regs[0x91], regs[0x92]) == (0x00, 0xAB, 0xE0)
+    assert (regs[0x7D], regs[0x7E], regs[0x7F]) == (0x00, 0x36, 0xB0)
+    assert (regs[0x90], regs[0x91], regs[0x92]) == (0x00, 0x2A, 0xF8)
     assert (MODEL_135I.exposure_regs_for(600)[0x91], MODEL_135I.exposure_regs_for(600)[0x92]) == (0x2A, 0xF8)
 
 
-@pytest.mark.parametrize(("dpi", "exposure", "reg90"), [(600, 42000, 33000), (1200, 42000, 33000), (7200, 84000, 132000)])
+@pytest.mark.parametrize(("dpi", "exposure", "reg90"), [(600, 42000, 33000), (1200, 42000, 33000), (7200, 42000, 33000)])
 def test_long_exposure_scales_the_timing_set_0x90(dpi, exposure, reg90):
     regs = MODEL_135I.exposure_regs_for(dpi, exposure=exposure)
     assert (regs[0x90] << 16 | regs[0x91] << 8 | regs[0x92]) == reg90
@@ -242,8 +244,8 @@ def test_firmware_serial_never_changes_the_135i_boot_map(serial):
     assert gl128_firmware_variant(MODEL_135I, serial) is MODEL_135I
 
 
-def test_135i_is_not_scan_ready():
-    assert model_is_scan_ready(MODEL_135I) is False
+def test_135i_is_scan_ready():
+    assert model_is_scan_ready(MODEL_135I) is True
 
 
 # --- STEPNO (0xA5/0xAB) ---------------------------------------------------------

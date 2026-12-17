@@ -52,6 +52,7 @@ Frozen model-lock tests must not be retargeted to fit other-model code.
 - `tests/model_lock/opticfilm_7600i_v2/`
 - `tests/model_lock/opticfilm_8200i/`
 - `tests/model_lock/opticfilm_8100/`
+- `tests/model_lock/opticfilm_135i/`
 
 ### Never without an explicit user request
 

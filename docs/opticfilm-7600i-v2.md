@@ -161,6 +161,12 @@ white → re-home.
   and GL842 subclasses still use that legacy path (`REVERSE_SCAN_HOME = False`).
 - Multi-pass scans park between passes and after cancel or failure. Single-pass
   GL845 scans park after a failure.
+- **A single-pass scan ends at the far end of the frame** (no auto-home on this
+  model), so every GL845 scan reads the home sensor first and homes when it reads
+  away (`ScanSession._home_if_away`). Before that, only `init()` and calibration
+  homed: a second Scan Lab scan that reused the cached calibration fed from the far
+  end into the end stop (issue #186). After a 900 dpi crop the sensor read away,
+  and the reverse home took 9 s.
 - **A scan abandoned mid-run** (host process killed) leaves SCAN set and data in
   the buffer. Sending home/motor commands into that state hung the controller
   until a power cycle. `Gl845.init()` now checks a warm ASIC for this first:

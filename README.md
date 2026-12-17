@@ -21,7 +21,8 @@ Support is one of:
 | OpticFilm 7600i v2 | `07b3:0c3b` (bcdDevice `0x0605`) | GL845 | **Hardware tested** ([notes](docs/opticfilm-7600i-v2.md)) |
 | OpticFilm 8200i | `07b3:130d` | GL845 | **Hardware tested** ([notes](docs/opticfilm-8200i.md)) |
 | OpticFilm 8100 | `07b3:130c` | GL845 | **Hardware tested** ([notes](docs/opticfilm-8100.md)) |
-| OpticFilm 135i | `07b3:1436` | GL128 | Experimental (film loader, RGB+IR in one pass; [status](#opticfilm-135i-status), [notes](docs/gl128-model-comparison.md#11-opticfilm-135i-07b31436--capture-synthesis)) |
+| OpticFilm 135i | `07b3:1436` | GL128 | **Hardware tested** (film loader, RGB+IR in one pass; [usage](#film-loader-opticfilm-135i), [notes](docs/gl128-model-comparison.md#11-opticfilm-135i-07b31436--capture-synthesis)) |
+| OpticFilm 135 | `07b3:1422` | GL128 | Experimental (film loader, colour only; [notes](docs/gl128-model-comparison.md#12-opticfilm-135-07b31422--experimental)) |
 | OpticFilm 7500i | `07b3:0c13` | GL843 | Experimental |
 | OpticFilm 7400 v1 | `07b3:0c3a` (bcdDevice `0x0400`) | GL843 | Experimental |
 | OpticFilm 7400 v2 | `07b3:0c3a` (bcdDevice `0x0605`) | GL845 | Experimental |
@@ -43,6 +44,7 @@ What the hardware-tested models offer:
 | 7600i v2 | 900, 1800, 3600, 7200 | Yes | Adaptive | No |
 | 8200i | 900, 1800, 3600, 7200 | Yes | Adaptive (not yet run on hardware) | No |
 | 8100 | 900, 1800, 3600, 7200 | No | Adaptive (run at 1800 dpi only) | No |
+| 135i | 150, 300, 600, 720, 900, 1200, 1800, 3600, 7200 | Yes, in the same pass as colour | Adaptive or fixed | Yes |
 
 Experimental models **enumerate and open**: you can read status, switch the lamp (where implemented) and dump registers for bring-up. `scan()`, `calibrate()`, `home()` and `park()` raise `AsicError` on them, so an untested table cannot damage a carriage or lamp. Protocol validation does **not** lift that gate. See [docs/scanner-validation.md](docs/scanner-validation.md).
 
@@ -298,6 +300,43 @@ pressed = scanner.button_state(timeout_ms=250)  # set() or e.g. {Button.QUICK_SC
 
 [examples/buttons.py](examples/buttons.py) is a complete polling loop.
 
+### Film loader (OpticFilm 135i)
+
+The 135i feeds a film holder past a fixed sensor. The holder must be loaded before a scan, and `frame` picks the 35 mm frame (0 is the first):
+
+```python
+with Scanner.open() as scanner:
+    scanner.load_holder()  # holder pushed into the slot until it stops
+    for frame in range(4):
+        image = scanner.scan(resolution=3600, frame=frame, infrared=True)
+        image.save_tiff(f"frame{frame}.tif")
+    scanner.eject_holder()
+```
+
+- **Infrared comes from the same pass as colour**, so `infrared=True` adds no scan time and `image.ir` needs no alignment.
+- **`frame=None` scans the whole strip** in one pass. It is refused at 7200 dpi, where one pass would be 8.3 GB.
+- **`area` is a crop of the frame slot** (the full sensor width by one frame pitch, 36.6 × 37.9 mm), which is larger than the 24 × 36 mm image.
+- **Holder state:** `holder_present()`, `holder_loaded()`, and `watch_loader()`, which reports inserts, removals and the eject button and by default loads and ejects on them.
+- **After an eject, pull the holder out and insert it again** before the next `load_holder()`; left in the slot it does not load.
+- **`scan()` and `calibrate()` raise** when the holder is not loaded. They never move a holder whose position is unknown.
+
+Tested on one 135i ([#166](https://github.com/jboneng/pyopticfilm/issues/166)):
+
+| Path | Result |
+|------|--------|
+| Load, eject, and refusing to scan an unloaded holder | Works |
+| Calibration | No stalls in 18 opens; AFE gains and shading in range at 600, 3600 and 7200 dpi |
+| 600 dpi: frame with infrared, whole strip, Multi-Pass, multi-exposure | Works |
+| 3600 dpi: frames 0 to 3, and a centre crop | Works; the crop lands within 4 px (0.03 mm) |
+| 7200 dpi: plain, with infrared, and multi-exposure | Works; no pauses and no odd/even row shift |
+| Cancel during the feed to a frame and during the image pass | The holder returns to the loader home in a few seconds, and the next scan lands in the same place |
+
+Not yet checked:
+
+- **Infrared on colour film.** Every test scan was on silver black-and-white film, which blocks infrared, so the infrared plane is confirmed as full size and aligned but not as free of image content.
+- **Adaptive multi-exposure below the longest pass.** Every adaptive run chose the 64000 limit, which dense black-and-white film can need anyway.
+- **150, 300, 720, 900, 1200 and 1800 dpi**, and a second scanner or holder.
+
 ### List devices
 
 ```python
@@ -382,28 +421,12 @@ Per ASIC:
 
 Code for more OpticFilm variants is included so that enumeration, model selection, SANE-derived tables and USB traces can be exercised without hardware. Motor moves and image acquisition are **locked** on them:
 
-- `model.scan_ready` is `True` only for the seven hardware-tested models
+- `model.scan_ready` is `True` only for the eight hardware-tested models
 - `scan()`, `calibrate()`, `home()` and `park()` raise `AsicError` on every other model
+- On the OpticFilm 135 (the 135i's film loader without infrared) `load_holder()` and `eject_holder()` are locked as well; the holder sensor (`holder_present()`) can be read
 - Matching a protocol trace does not make a model hardware-tested
 
 If you own one of these scanners and want to help validate it, open an issue with its exact USB IDs (`bcdDevice` matters for some models) and we can work through a capture-based bring-up. How traces are recorded and compared is in [docs/scanner-validation.md](docs/scanner-validation.md).
-
-### OpticFilm 135i status
-
-The 135i is **experimental** and `scan_ready=False`. On real hardware, `scan()`, `calibrate()`, `home()`, `park()`, `load_holder()` and `eject_holder()` raise unless the loader motor is armed for bring-up with `Scanner.arm_bringup_motor()` (Scan Lab: **Override safety HW gate**). `Scanner.open_fake(MODEL_135I)` runs the whole loader and scan path against a mock.
-
-The loader API is `holder_present()`, `holder_loaded()`, `load_holder()`, `eject_holder()` and `watch_loader()`; `scan(frame=n)` picks a frame of the loaded holder.
-
-| Path | Hardware status |
-|------|-----------------|
-| Load and eject the holder; refusing to scan an unloaded holder | Worked in both hardware sessions |
-| One 600 dpi RGB+IR frame (calibration, feed, image pass, park) | Worked once, in the first session |
-| Calibration in the second session | Failed: the white strip read too dark or clipped (`0x32` lamp bits), and the first AFE strip sometimes returned no data. Changes aimed at both are in (cause of the second unproven), not yet run on a 135i |
-| Whole strip, Multi-Pass and multi-exposure at 600 dpi | Tried in the second session, stopped in calibration; no image yet |
-| 1200–3600 dpi | Not yet run on a 135i |
-| 7200 dpi (calibration, unstagger, motor step shift) | Not yet run on a 135i |
-
-If you own a 135i and can run the test plan, see the open "OpticFilm 135i hardware validation" issue.
 
 ## Development
 

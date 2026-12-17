@@ -246,7 +246,7 @@ that model; and IR if the model supports it. The sign-off change then:
 - adds `tests/model_lock/opticfilm_<model>/`, **only when the maintainer asks
   for it**, plus its entry in `_LOCK_FOLDERS` in
   `tests/model_lock/test_lock_coverage.py` and in
-  `tests/model_lock/README.md` and `.cursor/rules/model-lock.mdc`. The existing
+  `tests/model_lock/README.md`, `CLAUDE.md` and `.cursor/rules/model-lock.mdc`. The existing
   folders cover the model contract, bring-up geometry, geometry, slope tables,
   ME configure, Lab scan kwargs and USB end dummy; use them as the pattern.
 

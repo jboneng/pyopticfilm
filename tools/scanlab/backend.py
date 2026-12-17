@@ -78,14 +78,14 @@ def apply_lab_hw_override(scanner: Scanner, target: LabTarget) -> None:
     """Unlock scan/home/park for real USB when the lab override is on.
 
     Does not flip ``model.scan_ready``. No-op for mock opens (``open_fake``
-    already sets ``_allow_unvalidated_scan``). On film-loader models (135i
-    bring-up) it also arms motor moves, so load, eject, frame feeds and scans
-    can run; flatbed GL128 models stay disarmed.
+    already sets ``_allow_unvalidated_scan``). On a film-loader model that is
+    not scan-ready (OpticFilm 135) it also arms motor moves, so load, eject,
+    frame feeds and scans can run; flatbed GL128 models stay disarmed.
     """
     if target.mock or not target.allow_unvalidated:
         return
     scanner._allow_unvalidated_scan = True
-    if is_film_loader(target.model):
+    if is_film_loader(target.model) and not model_is_scan_ready(target.model):
         scanner.arm_bringup_motor()
 
 

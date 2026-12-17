@@ -127,12 +127,13 @@ def test_apply_lab_hw_override_real_only():
     scanner.arm_bringup_motor.assert_not_called()
 
 
-def test_apply_lab_hw_override_arms_film_loader_motor():
+def test_apply_lab_hw_override_arms_an_experimental_film_loader():
+    from pyopticfilm.device.model_135 import MODEL_135
     from pyopticfilm.device.model_135i import MODEL_135I
 
     scanner = MagicMock()
     scanner._allow_unvalidated_scan = False
-    locked = with_mock_mode(LabTarget(label="r", model=MODEL_135I, device_id="id"), False)
+    locked = with_mock_mode(LabTarget(label="r", model=MODEL_135, device_id="id"), False)
     apply_lab_hw_override(scanner, locked)
     scanner.arm_bringup_motor.assert_not_called()
     apply_lab_hw_override(scanner, with_mock_mode(with_hw_override(locked, True), True))
@@ -142,6 +143,12 @@ def test_apply_lab_hw_override_arms_film_loader_motor():
     assert scanner._allow_unvalidated_scan is True
     scanner.arm_bringup_motor.assert_called_once_with()
     assert "loader motor ARMED" in device_banner(with_hw_override(locked, True))
+
+    # A scan-ready loader (135i) is armed by default and needs nothing here.
+    ready = MagicMock()
+    ready_target = with_mock_mode(LabTarget(label="r", model=MODEL_135I, device_id="id"), False)
+    apply_lab_hw_override(ready, with_hw_override(ready_target, True))
+    ready.arm_bringup_motor.assert_not_called()
 
 
 def test_apply_lab_decode_layout_sets_planar():

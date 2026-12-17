@@ -234,13 +234,16 @@ class Scanner:
         :class:`~pyopticfilm.exceptions.CalibrationError` when rejected.
 
         Film-loader models (OpticFilm 135i) calibrate visible and IR together,
-        so ``mode="infrared"`` runs the same calibration as ``"color"``.
+        so ``mode="infrared"`` runs the same calibration as ``"color"``. A
+        loader without infrared (OpticFilm 135) refuses ``mode="infrared"``.
         """
         self._ensure_scan_ready()
         self._ensure_open()
         if isinstance(self._model, Model7600iV1):
             raise NotImplementedError(f"{self._model.model} calibrates within each scan")
         if getattr(self._model, "film_loader", False) and mode == "infrared":
+            if not getattr(self._model, "supports_infrared", False):
+                raise ValueError(f"{self._model.model} has no infrared channel: use mode='color'.")
             mode = "color"
         if not self._asic._initialized:
             self._asic.init()
@@ -477,8 +480,9 @@ class Scanner:
                 f"{self._model.model} ({self._model.asic}) is locked out in this "
                 "release: only OpticFilm 8200i SE (07b3:1825), OpticFilm 8100 "
                 "(V2) (07b3:1824), OpticFilm 8300i SE (07b3:181f), OpticFilm "
-                "7600i v1 and v2 (07b3:0c3b), OpticFilm 8200i (07b3:130d), and "
-                "OpticFilm 8100 (07b3:130c) are validated for scanning. "
+                "7600i v1 and v2 (07b3:0c3b), OpticFilm 8200i (07b3:130d), "
+                "OpticFilm 8100 (07b3:130c), and OpticFilm 135i (07b3:1436) "
+                "are validated for scanning. "
                 "Open, status, lamp and register dumps still work."
             )
 

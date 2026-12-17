@@ -451,11 +451,18 @@ class MockFilmLoaderTransport(MockScannerTransport):
     stationary strip (stays home, data ready); a reverse move (``0x02``
     bit 2) ends at the loader home, and so does the eject move (forward with
     ``0x09`` bit 3 set): a real 135i reads ``HOMESNR`` = 1 with the stop armed
-    once the holder is out. Bulk data is flat per line type:
+    once the holder is out. With :attr:`eject_needs_reinsert` set, an ejected
+    holder does not engage again until it is taken out (:attr:`holder_present`
+    set False) and put back, as on a real 135i: a forward move leaves
+    ``HOMESNR`` set. It is off by default so that one mock can be loaded
+    again after an eject. With :attr:`stop_in_feed` set, ending a scan
+    (``0x01`` without SCAN) stops the motor off the home with no park, as a
+    stop during the feed to a frame does. Bulk data is flat per line type:
     :attr:`dark_level` with the lamp off, otherwise :attr:`visible_level` on
     visible lines and :attr:`ir_level` on IR lines (even lines while the
     toggle bit ``0x19`` bit 3 is set). AFE strips (``DPISET = 1200``, two lines) carry
-    :attr:`black_level` on their first 31 columns.
+    :attr:`black_level` on their first 31 columns. A loader model without
+    toggle mode (OpticFilm 135) has one-line AFE strips: :attr:`afe_strip_lines`.
     """
 
     holder_present: bool = True
@@ -463,8 +470,13 @@ class MockFilmLoaderTransport(MockScannerTransport):
     black_level: int = 2600
     visible_level: tuple[int, int, int] = (40000, 41000, 42000)
     ir_level: int = 30000
+    stop_in_feed: bool = False
+    eject_needs_reinsert: bool = False
+    afe_strip_lines: int = 2
     _reverse: bool = False
     _ejecting: bool = False
+    _ejected: bool = False
+    _not_engaging: bool = False
     _stream: int = 0
 
     def _status_byte(self) -> int:
@@ -493,18 +505,34 @@ class MockFilmLoaderTransport(MockScannerTransport):
                 return
             self._reverse = bool(motor & _SE.MTRREV)
             self._ejecting = not self._reverse and bool(self.registers.get(0x09, 0) & 0x08)
+            stuck = self.eject_needs_reinsert and self._ejected
+            self._not_engaging = stuck and not self._reverse and not self._ejecting
+        if addr == 0x01 and self.stop_in_feed and not value & _R.SCAN:
+            self.buffer_empty = True
+            self.motor_enabled = False
+            self.at_home = False
+            self._sync_status()
+            return
         super()._after_register_write(addr, value)
 
     def _tick_motion(self) -> None:
         moving = self.motor_enabled
         super()._tick_motion()
-        if moving and not self.motor_enabled and (self._reverse or self._ejecting):
+        if moving and not self.motor_enabled and (self._reverse or self._ejecting or self._not_engaging):
             self.at_home = True
             if self._reverse:
                 self.feed_finished = False
+            self._ejected = self._ejected or self._ejecting
             self._reverse = False
             self._ejecting = False
+            self._not_engaging = False
             self._sync_status()
+
+    def __setattr__(self, name: str, value: object) -> None:
+        if name == "holder_present" and not value:
+            # Taken out: the next insert engages again.
+            object.__setattr__(self, "_ejected", False)
+        object.__setattr__(self, name, value)
 
     def _u(self, addr: int, width: int) -> int:
         out = 0
@@ -529,7 +557,7 @@ class MockFilmLoaderTransport(MockScannerTransport):
             values = np.asarray(self.visible_level, dtype=np.uint16)[channel]
             if self.registers.get(0x19, 0) & 0x08:
                 values = np.where(line % 2 == 0, np.uint16(self.ir_level), values)
-            if dpiset == 1200 and self._u(0x25, 3) == 2:
+            if dpiset == 1200 and self._u(0x25, 3) == self.afe_strip_lines:
                 values = np.where(column < 31, np.uint16(self.black_level), values)
         out = values.astype("<u2").tobytes()
         return out + bytes(size - len(out))
@@ -542,5 +570,7 @@ def mock_transport_for(model: FilmModel) -> MockScannerTransport:
     models get a flat field at home, so that their calibration passes.
     """
     if getattr(model, "film_loader", False):
-        return MockFilmLoaderTransport()
+        return MockFilmLoaderTransport(
+            afe_strip_lines=2 if getattr(model, "toggle_infrared", True) else 1
+        )
     return MockScannerTransport(home_field=getattr(model, "asic", "") == "GL128")

@@ -17,6 +17,11 @@ in the 135i captures (``docs/gl128-model-comparison.md`` §11):
   this model (``0x06 = 0xF8``); the 8200i SE family uses ``0x2000``.
 
 The table layout is the family one (:func:`~pyopticfilm.scan.calib_gl128.pack_shading_table`).
+
+A loader model without infrared (OpticFilm 135, ``toggle_infrared`` False)
+runs the same strips with one sensor line per output line: one-line AFE
+strips, 128-line dark and white strips and a single shading table at
+``0x10014000``. The ``lines`` arguments below select that layout.
 """
 
 from __future__ import annotations
@@ -46,6 +51,8 @@ AHB_SHADING_IR = 0x10014000
 AHB_SHADING_VISIBLE = 0x10034000
 #: Room between the two banks; one table may not be larger.
 SHADING_BANK_BYTES = AHB_SHADING_VISIBLE - AHB_SHADING_IR
+#: The one shading table of a colour-only loader model (no toggle mode).
+AHB_SHADING_SINGLE = AHB_SHADING_IR
 
 #: Gain that leaves a pixel unchanged: VueScan's first shading upload on the
 #: 135i carries ``0x4000`` in every gain slot.
@@ -62,11 +69,15 @@ SHADING_WHITE_TARGET_VISIBLE = 0x16000
 #: Sensor lines in the dark and white strips (``LINCNT = 256`` in both
 #: previews): 256 dark lines, or 128 IR + 128 visible lines in toggle mode.
 SHADING_LINES = 256
+#: Dark and white strip lines without toggle mode (``LINCNT = 128``).
+SHADING_LINES_SINGLE = 128
 
 #: AFE strip geometry: ``DPISET = 1200`` (one pixel per sensor unit in both
 #: timing sets), ``LINCNT = 2`` (one IR + one visible line).
 AFE_DPISET = 1200
 AFE_STRIP_LINES = 2
+#: AFE strip lines without toggle mode (``LINCNT = 1``).
+AFE_STRIP_LINES_SINGLE = 1
 AFE_PROBE_PIXELS = 512
 #: Optical-black columns of an AFE strip (captured probes: columns 0-30 dark
 #: on both lines, column 31 the edge, lit from 32). Column 0-1 read low.
@@ -139,6 +150,14 @@ def strip_column_means(
     return _column_means(visible, pixels=pixels, lines=pairs), _column_means(ir, pixels=pixels, lines=pairs)
 
 
+def single_column_means(raw: bytes, *, pixels: int, lines: int) -> list[tuple[int, int, int]]:
+    """Per-column RGB means of a strip without toggle mode (every line is a visible line)."""
+    need = strip_bytes(pixels, lines)
+    if len(raw) < need:
+        raise ValueError(f"shading strip too short: {len(raw)} < {need}")
+    return _column_means(np.frombuffer(raw, dtype=np.uint8, count=need), pixels=pixels, lines=lines)
+
+
 def _column_means(data: np.ndarray, *, pixels: int, lines: int) -> list[tuple[int, int, int]]:
     """Per-column rounded RGB means of chunky RGB16 lines (as :func:`average_rgb16_columns`)."""
     words = data.view("<u2").reshape(int(lines), int(pixels), 3)
@@ -153,21 +172,27 @@ def _strip_array(strip: bytes, *, pixels: int, lines: int) -> np.ndarray:
     return np.frombuffer(strip, dtype="<u2", count=need // 2).reshape(int(lines), int(pixels), 3)
 
 
-def optical_black_means(strip: bytes, *, pixels: int = AFE_PROBE_PIXELS) -> tuple[float, float, float]:
-    """Mean R/G/B of the optical-black columns over both lines of an AFE strip."""
-    arr = _strip_array(strip, pixels=pixels, lines=AFE_STRIP_LINES)[:, AFE_OPTICAL_BLACK_COLUMNS, :]
+def optical_black_means(
+    strip: bytes, *, pixels: int = AFE_PROBE_PIXELS, lines: int = AFE_STRIP_LINES
+) -> tuple[float, float, float]:
+    """Mean R/G/B of the optical-black columns over every line of an AFE strip."""
+    arr = _strip_array(strip, pixels=pixels, lines=lines)[:, AFE_OPTICAL_BLACK_COLUMNS, :]
     means = arr.reshape(-1, 3).astype(np.float64).mean(axis=0)
     return (float(means[0]), float(means[1]), float(means[2]))
 
 
-def lit_channel_peaks(strip: bytes, *, pixels: int) -> tuple[float, float, float]:
+def lit_channel_peaks(
+    strip: bytes, *, pixels: int, lines: int = AFE_STRIP_LINES
+) -> tuple[float, float, float]:
     """Per-channel peak of the visible line of an AFE strip, a 4-pixel boxcar maximum.
 
     One AFE gain serves both line types and is sized on the visible line, as
     in QuickScan's AFE; the IR line then reads cast, as in VueScan's strips.
+    The visible line is the last one: the second of a toggle pair, or the
+    only line of a strip without toggle mode.
     """
-    arr = _strip_array(strip, pixels=pixels, lines=AFE_STRIP_LINES)
-    visible = arr[1, AFE_FIRST_LIT_COLUMN:-AFE_END_COLUMNS, :].astype(np.float64)
+    arr = _strip_array(strip, pixels=pixels, lines=lines)
+    visible = arr[int(lines) - 1, AFE_FIRST_LIT_COLUMN:-AFE_END_COLUMNS, :].astype(np.float64)
     box = np.ones(AFE_PEAK_BOX) / AFE_PEAK_BOX
     peaks = [float(np.convolve(visible[:, c], box, mode="valid").max()) for c in range(3)]
     return (peaks[0], peaks[1], peaks[2])
@@ -227,6 +252,15 @@ def validate_ir_white(white: Sequence[Sequence[int]]) -> tuple[bool, str]:
     if clipped > len(flat) * IR_SHADING_WHITE_CLIP_FRAC:
         return False, f"IR white railed ({clipped}/{len(flat)} samples >= {IR_SHADING_WHITE_CLIP_LEVEL})"
     return True, f"ok (IR white mean {mean:.0f})"
+
+
+def check_single_shading_blob(blob: bytes) -> bytes:
+    """The one table of a colour-only loader model; it must fit its bank."""
+    if not blob:
+        raise ValueError("shading table is empty")
+    if len(blob) > SHADING_BANK_BYTES:
+        raise ValueError(f"shading table of {len(blob)} bytes overruns its {SHADING_BANK_BYTES}-byte bank")
+    return bytes(blob)
 
 
 def split_shading_blob(blob: bytes) -> tuple[bytes, bytes]:

@@ -135,6 +135,11 @@ class ScanSession:
 
         if not self.asic._initialized:
             self.asic.init()
+        if multi_pass_ok:
+            # Every feed below is measured from home, and a single-pass scan without auto-home
+            # leaves the carriage at the far end. Calibration homes on its own; a scan that skips
+            # it (cached calibration, apply_calib=False) fed from there into the end stop (#186).
+            self._home_if_away("the scan")
 
         method = "infrared" if mode == "infrared" else "transparency"
         if geometry is None:
@@ -425,6 +430,12 @@ class ScanSession:
         if cancel is not None and cancel.is_set():
             raise ScanCancelled("Scan cancelled between passes")
 
+    def _home_if_away(self, before: str) -> None:
+        """Home when the sensor reads away. ``home()`` raises if it cannot get there."""
+        if not self.asic.is_at_home():
+            logger.warning("carriage not at home before %s; homing first", before)
+            self.asic.home()
+
     def _park_quietly(self) -> None:
         """Return the head home after a failed pass without masking the original error."""
         try:
@@ -581,10 +592,8 @@ class ScanSession:
         mp = model.motor_profile
         if margin <= 0 or steps < FAST_FEED_MIN_STEPS or mp.feed_start_table is None:
             return geometry
-        # The distance is measured from home. home() raises if it cannot get there.
-        if not self.asic.is_at_home():
-            logger.warning("carriage not at home before the fast feed; homing first")
-            self.asic.home()
+        # The distance is measured from home.
+        self._home_if_away("the fast feed")
         proto = self.asic.protocol
         r = self.regs
         cache = dict(self.asic._reg_cache) or model.boot_register_map()
@@ -1018,7 +1027,11 @@ class ScanSession:
         cache[0x23] = min_restep & 0xFF
 
         ccdlmt = (cache.get(0x0C, 0) & 0x0F) + 1
-        exposure_mod = line_period * ccdlmt * tgtime
+        # Z1MOD/Z2MOD are a phase within the exposure period (LPERIOD), not the line period. With
+        # line select, a phase at or past LPERIOD never comes round: the 7600i v2 returned no data
+        # (line select 1, LPERIOD 14000) or never started the feed (line select 2, LPERIOD 30000)
+        # at 7200 dpi (issue #186). Where the phase is below LPERIOD this gives the same value.
+        exposure_mod = int(geometry.exposure_lperiod) * ccdlmt * tgtime
         z1, z2 = calculate_zmod(
             exposure_time=exposure_mod,
             slope_table=scan_slope.table,

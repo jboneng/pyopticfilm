@@ -528,7 +528,7 @@ class Gl128ScanSession(ScanSession):
         from pyopticfilm.scan.exposure_merge import merge_exposures_result, merge_n_passes
         from pyopticfilm.scan.geometry import compute_geometry
         from pyopticfilm.scan.me_debug import MeScanDebug, MultiPassDebug, SlotStackDebug
-        from pyopticfilm.scan.me_exposure import select_long_exposure
+        from pyopticfilm.scan.me_exposure import lit_pixels, select_long_exposure
         from pyopticfilm.scan.pipeline import HOST_CALIB_BORDER_INSET
 
         if mode == "infrared":
@@ -808,6 +808,9 @@ class Gl128ScanSession(ScanSession):
                     rgb_short.shape[0], rgb_short.shape[1], HOST_CALIB_BORDER_INSET
                 )
                 metered = rgb_short[region] if region is not None else rgb_short
+                # A window wider than the film (135i) holds far more holder
+                # than the inset removes; the model then sets a floor.
+                metered = lit_pixels(metered, float(getattr(model, "me_meter_floor_dn", 0.0)))
                 exposure_decision = select_long_exposure(
                     metered,
                     exp_short,

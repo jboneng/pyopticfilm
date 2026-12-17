@@ -36,8 +36,8 @@ and the Plustek model INI for this scanner (:mod:`pyopticfilm.device.tables_135i
     11239 / 15991 at 600 / 1200 / 7200 dpi.
 
 **Exposure and motor**
-    ``REG_EXPOSURE`` 14000 (INI ``7d``) under ``Speed2`` and 28000 at 7200 dpi
-    (multiplier 2); the scan motor period is
+    ``REG_EXPOSURE`` 14000 (INI ``7d``) at every resolution; 7200 dpi runs it
+    with ``0x1D`` LINESEL 1. The scan motor period is
     ``exposure * (0x1D + 1) * Ydpi / 3600``. Motor tables come from the INI
     ``Motor\\Curve = 30,2500,180``. A move of ``n`` steps (1/7200 inch) uses
     255 ramp steps at each end: ``FEEDL = n - 510``.
@@ -64,7 +64,11 @@ and the Plustek model INI for this scanner (:mod:`pyopticfilm.device.tables_135i
     is not used for this model.
 
 **scan_ready**
-    ``False``. Nothing here has run on 135i hardware yet.
+    ``True``. One 135i (``bcdDevice=0x0702``) ran load and eject, calibration,
+    frames at 600, 3600 and 7200 dpi (infrared at 600 and 7200), a 600 dpi whole strip,
+    Multi-Pass, multi-exposure at 600 and 7200 dpi, a 3600 dpi crop and cancel
+    recovery (#166). All film was silver black-and-white, so the infrared
+    plane has not been checked on colour film.
 """
 
 from __future__ import annotations
@@ -82,6 +86,7 @@ from pyopticfilm.device.tables_135i import (
     FIRST_FRAME_FEED_STEPS,
     FRAME_PITCH_STEPS,
     FULL_WIDTH_7200,
+    IMAGE_LINESEL,
     INIT_REGS_135I,
     LOADER_TRAVEL_STEPS,
     LPERIOD_BASE,
@@ -167,7 +172,9 @@ _DUMMY_BY_DPI_135I: dict[int, int] = {
 # contributor's table; the rest follow the same rule. The session derives it
 # from each pass's own period (a long pass runs fewer ramp entries).
 _PIXEL_CLOCK_BY_DPI_135I: dict[int, int] = {
-    dpi: scan_step_count(scan_motor_period(14000 * max(1, EXPOSURE_MULTIPLIER[timing_set_for(max(dpi, 600))]), max(dpi, 600)))
+    dpi: scan_step_count(
+        scan_motor_period(14000, max(dpi, 600), reg_1d_lines=IMAGE_LINESEL[timing_set_for(max(dpi, 600))])
+    )
     for dpi in RESOLUTIONS_135I
 }
 #: STEPNO of the filled-in 42000 long pass, by the same rule (the session
@@ -245,18 +252,21 @@ def _scan_masked(y_dpi: int, *, infrared: bool) -> dict[int, tuple[int, int]]:
 
 @dataclass(frozen=True)
 class Model135i(Gl128Common):
-    """OpticFilm 135i — GL128 film loader with RGB+IR toggle scanning; not scan_ready."""
+    """OpticFilm 135i — GL128 film loader with RGB+IR toggle scanning; hardware-tested."""
 
     #: Motorised film loader with toggle-mode RGB+IR: selects
     #: :class:`~pyopticfilm.asic.gl128_loader.Gl128Loader`, the loader session
     #: and the frame-slot geometry.
     film_loader: ClassVar[bool] = True
+    #: Every pass runs in toggle mode (an IR line before each visible line);
+    #: the loader driver switches it off for a model without infrared.
+    toggle_infrared: ClassVar[bool] = True
 
     name: str = "plustek-opticfilm-135i"
     model: str = "OpticFilm 135i"
     usb_product_id: int = 0x1436
     supports_infrared: bool = True
-    scan_ready: bool = False
+    scan_ready: bool = True
     #: The loader feeds film past a fixed sensor, so blue leads green and red
     #: trails: the reverse of the flatbed line order (measured at 600 dpi, #166).
     ld_shift_r: int = 48
@@ -281,9 +291,14 @@ class Model135i(Gl128Common):
     exposure_short: int = 14000
     #: Filled: no multi-exposure capture. 3x the short, as on the 8200i SE.
     #: The family multi-pass scales this (and the default and adaptive-floor
-    #: longs) by :meth:`me_short_exposure_for` / 14000, so at 7200 dpi it is
-    #: 3 x 28000, capped at :meth:`me_long_exposure_cap`.
+    #: longs) by :meth:`me_short_exposure_for` / 14000 (1 at every resolution),
+    #: capped at :meth:`me_long_exposure_cap`.
     me_fixed_long_exposure: int = 42000
+    #: The frame slot is the full sensor width (36.6 mm) by the frame pitch
+    #: (37.9 mm), so over a third of it is the opaque holder around the
+    #: 24 x 36 mm image. The holder reads 0 to 14 at exposure 14000 to 28000;
+    #: pixels below this level are left out of the adaptive long-pass metering.
+    me_meter_floor_dn: ClassVar[float] = 64.0
     pixel_clock_by_dpi: Mapping[int, int] = field(
         default_factory=lambda: dict(_PIXEL_CLOCK_BY_DPI_135I)
     )
@@ -307,8 +322,8 @@ class Model135i(Gl128Common):
     #: The 7200 dpi scan motor period already comes from
     #: :meth:`channel_exposure_for`; nothing extra on top.
     native_image_exposure_factor: int = 1
-    #: Filled: VueScan reads 497664 / 518400 bytes per announce; kept at the
-    #: family's 0xF000 until hardware sign-off.
+    #: VueScan reads 497664 / 518400 bytes per announce; the family's 0xF000
+    #: ran without pauses on a 135i (#166).
     image_read_chunk_bytes: int = 0xF000
     #: Bulk bytes = ``LINCNT`` x one 3-channel sensor line; toggle mode sends
     #: a visible and an IR line per output line.
@@ -404,22 +419,22 @@ class Model135i(Gl128Common):
         return EXPOSURE_MULTIPLIER[timing_set_for(self.asic_dpi_for(resolution))]
 
     def image_exposure_for(self, resolution: int) -> int:
-        """``REG_EXPOSURE`` of an image pass: 14000, or 28000 at 7200 dpi."""
+        """``REG_EXPOSURE`` of an image pass: 14000 at every resolution."""
         return int(self.exposure_lperiod) * max(1, self.exposure_multiplier_for(resolution))
 
     def exposure_regs_for(self, resolution: int, *, exposure: int | None = None) -> dict[int, int]:
         """``0x7D``-``0x7F`` and ``0x8A``-``0x92`` for an image pass at ``resolution``.
 
-        ``0x90`` is the timing set's (measured: 11000 at 14000, 44000 at
-        28000). A longer ``exposure`` (multi-exposure long pass, manual
-        override) scales it in proportion (filled: no capture above 28000).
+        ``0x90`` is 11000 at 14000 (measured). A longer ``exposure``
+        (multi-exposure long pass, manual override) scales it in proportion
+        (filled: no capture of one).
         """
         base = self.image_exposure_for(resolution)
         value = base if exposure is None else int(exposure)
         return exposure_registers(value, self.exposure_multiplier_for(resolution), base_exposure=base)
 
     def me_short_exposure_for(self, resolution: int) -> int:
-        """Short / Multi-Pass slot exposure: the single pass's (28000 at 7200 dpi)."""
+        """Short / Multi-Pass slot exposure: the single pass's."""
         return self.image_exposure_for(resolution)
 
     def me_long_exposure_cap(self, resolution: int) -> int:
@@ -430,7 +445,9 @@ class Model135i(Gl128Common):
         step-time shift (:func:`~pyopticfilm.device.tables_135i.scan_motor_step_shift`,
         up to :data:`~pyopticfilm.device.tables_135i.SCAN_MOTOR_MAX_STEP_SHIFT`)
         the word may reach ``64000 << shift``: 64000 at 7200 dpi (word
-        128000, shift 1), 128000 at 3600. Shift 1 is not hardware-verified.
+        128000, shift 1), 128000 at 3600. A 7200 dpi long pass at 64000 with
+        shift 1 ran clean on a 135i (#166). The cap is for LINESEL 0, which
+        every exposure of 28000 or more gets at 7200 dpi.
         """
         return (64000 << SCAN_MOTOR_MAX_STEP_SHIFT) * 3600 // self.asic_dpi_for(resolution)
 
@@ -442,10 +459,27 @@ class Model135i(Gl128Common):
         """``0x1C[2:0]`` for a scan motor ``period`` (0 unless it exceeds 16 bits)."""
         return scan_motor_step_shift(period)
 
+    def image_linesel_for(self, resolution: int, *, exposure: int, manual: bool = False) -> int:
+        """``0x1D`` LINESEL of an image pass: 1 at 7200 dpi below twice the set's exposure.
+
+        The 14000 single and short pass at 7200 dpi drops every second line,
+        which keeps its scan motor period at 56000 and its data rate at that
+        of 3600 dpi. A pass of 28000 or more (a multi-exposure long pass)
+        runs one line period per line. A manual exposure follows the same
+        rule: without it a short full-width 7200 dpi pass would outrun USB.
+        """
+        del manual
+        lines = IMAGE_LINESEL[timing_set_for(self.asic_dpi_for(resolution))]
+        return lines if int(exposure) < 2 * self.image_exposure_for(resolution) else 0
+
     def channel_exposure_for(self, resolution: int, *, exposure: int | None = None) -> int:
-        """Scan motor period ``exposure * Ydpi / 3600`` (``0x1D = 0``)."""
+        """Scan motor period ``exposure * (LINESEL + 1) * Ydpi / 3600``."""
         base = int(exposure if exposure is not None else self.image_exposure_for(resolution))
-        return scan_motor_period(base, self.asic_dpi_for(resolution))
+        return scan_motor_period(
+            base,
+            self.asic_dpi_for(resolution),
+            reg_1d_lines=self.image_linesel_for(resolution, exposure=base),
+        )
 
     def scan_motor_table(self, period: int) -> tuple[int, ...]:
         """INI-curve acceleration ramp clamped at ``period``."""
@@ -478,8 +512,8 @@ class Model135i(Gl128Common):
         host at X = 7200 (visible and IR alike); ``0x01`` ``STAGGER`` stays
         clear in VueScan's 7200 dpi image pass. ``Speed2`` (3600 / D) bins
         column pairs, so no output column mixes parities. The pattern follows
-        the sensor column (``stagger_phase = pixel_startx``); the 135i window
-        starts on column 35, so its sign is not yet checked on a 7200 dpi scan.
+        the sensor column (``stagger_phase = pixel_startx``). 7200 dpi scans
+        of a 135i showed no odd/even row shift with it (#166).
         """
         if self.asic_dpi_for(resolution) == 7200:
             return (float(STAGGERED_LINE), 0.0)

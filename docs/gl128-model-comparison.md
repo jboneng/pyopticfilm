@@ -107,7 +107,7 @@ differ; they are not proven to be the SilverFast speed advantage.
 | USB product string | unknown | `Film Scanner (A2F)` | `Film Scanner(A81)` | different |
 | `bcdDevice` | `0x0702` | `0x0702` | `0x0702` (`windows attach` device descriptor) | same |
 | ASIC | GL128 | GL128 | GL128 | same |
-| pyopticfilm `scan_ready` | yes | yes | no (`Model135i` in-tree, `scan_ready=False`) | different |
+| pyopticfilm `scan_ready` | yes | yes | yes (`Model135i`, hardware-tested in #166) | same |
 | Optical resolution | 7200 dpi | 7200 dpi | 7200 dpi | same |
 | Output PPI ladder (SilverFast) | 150…3600 in session 06; 7200 in session 04 | 150, 300, 600, 720, 900, 1200, 1440, 1800, 2400, 3600, 7200 | VueScan only: 600 × 600 (panorama), 1200 × 1200 (preview), 7200 × 7200 | inconclusive |
 | Manual strip feeder | yes | yes | no | different |
@@ -857,7 +857,8 @@ Sources:
 
 Every register program in the captures agrees with the INI. The in-tree leaf
 is `Model135i` (`device/model_135i.py`, tables in `device/tables_135i.py`),
-`scan_ready=False`.
+`scan_ready=True`. The hardware runs are in §11.9; the lock oracles are in
+`tests/model_lock/opticfilm_135i/`.
 
 ### 11.1 Identity
 
@@ -891,7 +892,7 @@ scans and is written before each acquire.
 | Curve | `Motor\Curve = 30,2500,180`: `rate[i] = B·(i/255)^(100/180)`, `rate[0] = 0.3·rate[1]` | all five captured table shapes |
 | Image-pass table | `B = 2500 << 1`, period `(10^9) // 266` (tick 16 at 60 MHz), clamped at the scan period | 600, 1200 and 7200 dpi tables, word for word |
 | Feed tables (VueScan) | same curve at `B = 4250`: insert ramp at `10^9 / 500` (head 34482), positioning/eject ramp at `10^9 // 266` (head 64817) | insert, every positioning feed, eject |
-| Scan period | `exposure · (0x1D + 1) · Ydpi / 3600` | 4666 (1200), 2333 (600), 56000 (7200 at exposure 28000) |
+| Scan period | `exposure · (0x1D + 1) · Ydpi / 3600` | 4666 (1200), 2333 (600), 56000 (7200: exposure 28000 in VueScan, 14000 with `0x1D` LINESEL 1 in this driver) |
 
 `0xAE`–`0xAF` is the 16-bit ramp-step count on this chip revision. The SE
 leaves write `0xAF` as part of their feed and depth setup (`registers.py`
@@ -919,6 +920,16 @@ by subkey: 300 `00 00`, 600 `02 00`, 1200–7200 `00 01`. The resolved
 overlays match the 600 and 1200 dpi image passes exactly; at 7200 dpi only
 exposure (28000, the INI value × VueScan's density multiplier 2) and `0x90`
 (11000 × (2 + 2) = 44000) differ.
+
+The driver does not use VueScan's 7200 dpi exposure. VueScan calibrates at
+14000 and only scans at 28000. Calibrated at 28000, the white strip of a
+135i saturated in green (every column) and blue (three quarters of them)
+with the AFE gains at 0 (#166), so the shading was flat there. 7200 dpi
+therefore runs exposure 14000 / `0x90` 11000 with `0x1D` LINESEL 1, as the
+flatbed GL128 models do at 7200 dpi: every second line is dropped, the scan
+motor period stays 56000 and the data rate that of 3600 dpi. On a 135i this
+gave AFE gains (41, 31, 37) and a shading white of 50662 / 40833 (visible /
+IR), against gains (0, 0, 0) and 62910 / 50862 at 28000 (#166).
 
 Hardware X resolutions are 7200 and 3600 / D (3600, 1800, 1200, 900, 720,
 600, …). 1440 and 2400 dpi have no native rung and are not in
@@ -1014,7 +1025,7 @@ half.
 | Frame feed | from the loader home, `FEEDL = 6438 + 10752 · frame` (+ the crop offset), under the image registers with `0x01 = 0x22`, `0x05 = 0x48`, `0xA6`–`0xA9 = 0` | every positioning feed |
 | Strip (panorama) | `scan(frame=None)`: `FEEDL = 6414` (+ crop offset), a slot 66600 steps tall (5550 line pairs at 600 dpi) | panorama preview |
 | Image | `0x01 = 0x23`, `0x02 = 0x30`, `0x33 = 0x0E`, `0xAF = 0xFF`, scan motor tables after the feed; first chunk announced on `wIndex 0x08`, the rest on `0x00` | every image pass |
-| End | after an image pass only: `03 = 30, 20`, `01 = 22`, `0x15` bit 4 off, stop armed, `02 = 30`, `03 = 10, 00`, IR LED and toggle bit off, wait for the AGOHOME park | after each preview frame |
+| End | after an image pass only: `03 = 30, 20`, `01 = 22`, `0x15` bit 4 off, stop armed, `02 = 30`, `03 = 10, 00`, IR LED and toggle bit off, wait for the AGOHOME park. A stop during the feed to the frame ends the move with no park (motor off within 50 ms, holder inward of the home); the driver then seeks the loader sensor, as the eject does | after each preview frame |
 
 The AFE reuses the SilverFast two-point probe and gain law
 (`calib_gl128.offsets_for_black_level`, `coarse_gains_from_wide_means`) on
@@ -1036,17 +1047,18 @@ so `PageSize` is not the travel limit.
 (`Gl128ScanSession._run_multi_pass`): each pass is its own feed from the
 loader home and its own toggle-mode pass, and the IR plane comes from the
 first short pass. The short slot (and every Multi-Pass repeat) runs the
-single pass's exposure (`me_short_exposure_for`: 14000, or 28000 at 7200
-dpi). The long exposure is filled in (fixed: `me_fixed_long_exposure =
-42000`). `0x90` scales the timing set's value with the exposure (33000 at
-42000; no capture above 28000). The scan motor word here is
-`E · Ydpi / 3600`, not `E / oversample`, so at 7200 dpi a 16-bit table holds
-at most 32000. A word above 16 bits sets the motor step-time shift
+single pass's exposure (`me_short_exposure_for`: 14000, at 7200 dpi with
+LINESEL 1). The long exposure is filled in (fixed: `me_fixed_long_exposure =
+42000`). `0x90` scales with the exposure (33000 at 42000; no capture of a
+long pass). The scan motor word here is
+`E · (LINESEL + 1) · Ydpi / 3600`, not `E / oversample`, so at 7200 dpi a
+16-bit table holds at most 32000. A 7200 dpi pass of 28000 or more runs
+LINESEL 0. A word above 16 bits sets the motor step-time shift
 (`0x1C[2:0] = 1`, `scan_motor_step_shift`), which halves every table word:
 the vendor driver's table generator raises that shift until the table fits.
 The long cap is `128000 · 3600 / Ydpi` (`me_long_exposure_cap`): 64000 at
-7200 dpi. No capture has an image pass with the shift set, so it is
-untested on hardware. Loader moves and frame feeds always write `0x1C = 0`;
+7200 dpi. No capture has an image pass with the shift set; a 7200 dpi long
+pass at 64000 with shift 1 ran without pauses on a 135i (#166). Loader moves and frame feeds always write `0x1C = 0`;
 the AGOHOME park after a shifted pass may run at half speed.
 
 **Watcher**: `Scanner.watch_loader(stop=…)` polls the holder sensor and the
@@ -1055,18 +1067,40 @@ interrupt endpoint every 190 ms (VueScan's idle interval) and reports
 on the button. VueScan's idle register rewrites (`36=fc 3a=00 33=0e 32=15`)
 are not replayed.
 
-### 11.9 Open gaps (135i)
+### 11.9 Hardware runs and open gaps (135i)
 
-- One full 135i frame so far: load, eject and one 600 dpi IR frame. Whole
-  strip, other resolutions and multi-exposure have not run.
-- The second session stopped in calibration, in two ways, and neither cause
-  is proven. The first AFE strip hung at status `0xcd` until USB was unplugged
-  in 5 of 7 runs, each time 9-15 ms after the load (29-60 ms in the runs that
-  went on). The white strip came back with about half its columns at 0 on both
-  lines whenever the shading tables went up 3-10 ms after the dark strip, and
-  clean at 10-21 ms; `0x32` did not decide it. The driver now waits for the
-  motor bits and 100 ms after every loader move and park, and 100 ms before a
-  shading upload.
+One 135i (`bcdDevice = 0x0702`, macOS, Scan Lab and NegPy) ran the following
+in #166, all on silver black-and-white film:
+
+| Path | Result |
+|------|--------|
+| Load and eject | Work. An ejected holder stays in the slot, reads present and at home, and does not load again until it is pulled out and reinserted |
+| Calibration stall | The first AFE strip returned no data (status `0xcd`) in 13 of 24 opens that started it 135-169 ms after the scan clock command, and in none of 16 at 236 ms or more. With every START held until 300 ms after the command: 0 of 18 opens |
+| Calibration levels | 600 dpi: white 49.7k-50.8k visible, 36.9k-39.0k IR, dark 865-918. 3600 dpi: white 50040 / 40184, dark 922 / 921. 7200 dpi: white 50662 / 40833, AFE gains (41, 31, 37) |
+| 600 dpi | Frame with infrared; whole strip (5550 x 864); Multi-Pass with 2 passes; multi-exposure |
+| 3600 dpi | Frames 0 to 3 in one session (5184 x 5376, feeds 6438 / 17190 / 27942 / 38694), 336 MB in 40 s (8.35 MB/s), longest read gap 76 ms. A 0.25-0.75 crop is 2592 x 2688 and lands 4 rows from its expected place |
+| 7200 dpi | Plain, with infrared and with multi-exposure (10368 x 10752). 161 s at 8.34 MB/s, the 3600 dpi rate; the 64000 long pass 369 s at 3.65 MB/s. No stops or grinding. One 259 ms read gap in one short pass |
+| Odd/even at 7200 dpi | Row shift 0, gain 0.999: the `(4, 0)` unstagger sign is right |
+| Line order | Blue leads and red trails: with `ld_shift_r = 48`, `ld_shift_b = 0` the residual R/B offset is 0 rows |
+| Cancel during the frame feed | The stop ends the feed and no park follows (status `0xe0`). The driver seeks the loader home: 1.7 s from cancel to closed |
+| Cancel 20 s into a 3600 dpi pass | Parks at home 3.3 s later |
+| Rescan after either cancel | Lands 4 rows (0.03 mm) from the session's first frame |
+
+Open:
+
+- Infrared on colour film. Silver film blocks infrared, so these scans show
+  the IR plane as full size, aligned and a separate read (correlation 0.96
+  with each visible channel), not as free of image content.
+- The adaptive long pass chose the 64000 limit in every run. With the holder
+  left out of the metering (`me_meter_floor_dn`), the dense percentile on the
+  test strip was still (47, 16, 25) of 65535, so the limit is expected there;
+  no run has yet chosen a shorter pass.
+- 150, 300, 720, 900, 1200 and 1800 dpi, frames 4 and 5, 3600 dpi with
+  infrared, and a second scanner or holder have not run.
+- The driver waits for the motor bits and 100 ms after every loader move and
+  park, and 100 ms before a shading upload. In an earlier session the white
+  strip came back with about half its columns at 0 whenever the shading
+  tables went up 3-10 ms after the dark strip; the cause is not proven.
 - Shading gain unity `0x4000` is VueScan's first upload on this model
   (`0x06 = 0xF8`); the SE family uses `0x2000` (`0x06 = 0xF0`). Confirm the
   scale on hardware.
@@ -1078,7 +1112,7 @@ are not replayed.
 - `StaggeredLine = 4` (odd/even pixels at 7200 dpi): the host unstaggers
   `(4, 0)` at 7200 dpi on the visible and IR halves (`stagger_y_for`),
   following the sensor column (`stagger_phase = pixel_startx`, 35 on this
-  model). The sign is not yet checked on a 7200 dpi 135i scan.
+  model). 7200 dpi scans of a 135i show no odd/even row shift with it.
 - No 135i multi-exposure capture: the long exposure and its `0x90` are
   filled in, and the proportional `0x90` is a guess for adaptive long
   exposures that are not a whole multiple of the short one. Open: whether the
@@ -1107,6 +1141,127 @@ are not replayed.
 - Bulk image payloads: a capture with a larger snap length would show the
   IR channel content and the visible/IR line registration on real pixels.
 
+## 12. OpticFilm 135 (`07b3:1422`) — experimental
+
+Source: one USB capture of an OpticFilm 135 (`bcdDevice = 0x0702`) under the
+vendor's scan software: start-up, a holder load, the calibration strips, a
+3600 dpi whole-strip image pass and the eject. The in-tree leaf is `Model135`
+(`device/model_135.py`, tables in `device/tables_135.py`), `scan_ready=False`.
+**Nothing has been run on a 135 by this driver.**
+
+The 135 is the 135i's film loader without the infrared channel. It is a leaf
+of `Gl128Common` and a sibling of the 135i, not a subclass; values it shares
+with the 135i are imported from `tables_135i.py` by name.
+
+### 12.1 What matches the 135i
+
+- Wire protocol, status registers, frontend access and AHB windows.
+- Boot order: register table, boot clock `0x8C = 0x0D`, DRAM strobe
+  (`0x0B = 0x64`, `0x13 = 0x0F`, `0x0B = 0x6C`), GPIO requests, frontend
+  defaults.
+- The `Speed2` sensor timing set, value for value (`0x06`, `0x16`, `0x18`,
+  `0x1F`-`0x24`, `0x52`-`0x57`, `0x5A`-`0x5C`, `0x70`-`0x73`, `0x88`-`0x89`)
+  and its masked GPIO bits (`0x32` bit 7, `0x33`, `0x35`, `0x3A`).
+- Loader moves: load = 7200 steps forward (`FEEDL` 6690, `0x02 = 0x18`), then
+  the reverse seek (`FEEDL` 71490, `0x02 = 0x1C`); eject = 3600 steps (`FEEDL`
+  3090) with `0x09 = 0x08`. Ramps of 255 steps at each end.
+- Window origin 35, full width 5184 sensor units, exposure 14000, the AFE
+  strip order (probe pair, wide strip, probe pair) and its `0x2B`/`0xA5`/`0xAB`
+  values, the strip `0xA6`-`0xA9` pattern, the shading table layout and size
+  (`0xF6D8` bytes for 5184 pixels).
+- The motor curve shape (start 30 %, shape 180) and the step-count rule
+  (table entries above the scan period, plus 1).
+
+### 12.2 What differs
+
+| Item | 135 | 135i |
+|---|---|---|
+| USB product id | `0x1422` | `0x1436` |
+| Infrared | none | toggle mode, IR line before every visible line |
+| Boot `0x35` / `0x3B` / `0x3C` | `7B` / `FF` / `3F` | `FB` / `00` / `00` |
+| Boot vendor requests | `0x8B` idx 7, `0x8B` idx 9, `0x8A` idx `0x10` | the same, then `0x8B` idx `0x0B`, `0x8A` idx `0x0F`, lamp-off pair |
+| Scan clock `0x8C` | `0x0C` (40 MHz) | `0x0E` (60 MHz) |
+| Scan `0x0B` | `0x4C` | `0x8C` |
+| Scan `0x3B` / `0x3C` | `FF` / `3F` (boot values kept) | per Y resolution |
+| `0x0C`, `0x19` bit 3, `0x15` bit 4, IR LED (`0x32` bit 5) | clear | set on every lit pass |
+| `0x90`-`0x92` | 0 | 11000 |
+| Sensor lines per output line (`LINCNT`) | 1 | 2 |
+| AFE strip lines | 1 | 2 |
+| Dark / white strip lines | 128 | 256 |
+| Shading tables | one, at `0x10014000` (`0xD0`-`0xD2` = `0x0A`) | two, `0x10014000` (IR) and `0x10034000` (visible) |
+| Memory layout `0xE0`-`0xF7` | `00 48 0A E5 0A E6 15 83 15 84 20 21 20 22 2A BF 2A C0 35 5D 35 5E 3F FB` | see §11 |
+| `LPERIOD` base | 10871 | 10807 |
+| Dark / white `0x1D` at 3600 dpi | 0 / 0 | 1 / 1 |
+| White strip `0x2B`, `0xA5`, `0xAB` at 3600 dpi | `13`, `05`, `05` | `1F`, `04`, `04` |
+| Image `0x2B` at 3600 dpi | `0x10` | `0x1B` |
+| Motor curve peak | 3000 steps/s | 2500 steps/s |
+| Loader-move ramp | 4800 steps/s; head 60606 under the boot timing, 37878 under the scan timing | 4250 steps/s; heads 34482 (load) and 64817 (feed) |
+| Scan step period | `exposure × Ydpi / 7200` (7000 at 3600 dpi) | `exposure × (LINESEL + 1) × Ydpi / 3600` |
+| Scan ramp head | 30487 | 54484 |
+| Resolutions | 150 to 3600 | 150 to 7200 |
+| Whole-strip pass | starts at the loader home, `LINCNT` 36219 at 3600 dpi (72438 steps) | feed 6414, 66600 steps |
+
+Captured strips and image pass at 3600 dpi (register state at each START):
+
+| Pass | `0x01` | `0x03` | `LINCNT` | `ENDPIXEL` | `LPERIOD` | `0x2B` | `0xA5` / `0xAB` |
+|---|---|---|---|---|---|---|---|
+| AFE probe (two) | `03` | `30` | 1 | 547 | 11127 | `01` | `01` / `30` |
+| AFE wide | `03` | `30` | 1 | 5219 | 13463 | `04` | `01` / `30` |
+| AFE probe (two) | `03` | `30` | 1 | 547 | 13463 | `04` | `01` / `30` |
+| Dark | `03` | `20` | 128 | 5219 | 13463 | `04` | `01` / `30` |
+| White | `23` | `30` | 128 | 5219 | 13463 | `13` | `05` / `05` |
+| Image (whole strip) | `23` | `30` | 36219 | 5219 | 13463 | `10` | `03` / `03` |
+
+All of them: `DPISET` 1200, `STRPIXEL` 35, exposure 14000, `0x1D = 0`.
+
+### 12.3 How the driver runs it
+
+`Model135` sets `film_loader` and `toggle_infrared = False`. The loader driver
+(`Gl128Loader`), the loader session and the mock then run without toggle
+mode: the IR LED and toggle bit are never written, strips and passes have one
+sensor line per output line, and shading fills the single bank. `infrared=True`
+and `mode="infrared"` raise `ValueError`. The 135i keeps `toggle_infrared =
+True` and its register traffic is unchanged.
+
+Loader moves take the ramp that matches the timing in force (`0x06` as it
+reads when the move starts): the two timings differ by 1.6x in step time on
+this model. A whole-strip pass starts at the loader home, so there is no
+positioning feed; the move ramp is still uploaded for the park after the pass.
+
+`tests/test_135_model.py` and `tests/test_135_session.py` check the boot, the
+motor tables, the load and eject, the seven calibration strips, the shading
+upload and the 3600 dpi whole-strip image pass against the capture, over
+`MockFilmLoaderTransport`. Setup goldens are in `tests/traces/python/135/`.
+
+### 12.4 Open gaps (135)
+
+- **No hardware run.** `scan_ready` stays `False`; on real USB `scan()`,
+  `calibrate()`, `home()`, `park()`, `load_holder()` and `eject_holder()` are
+  locked until the motor is armed (Scan Lab's **Override safety HW gate**).
+- **Only 3600 dpi is captured.** Lower resolutions follow the 3600 dpi rules;
+  the image `0x2B` and the dark / white strip clocks below 3600 dpi are the
+  135i's values. The vendor's step counts for 300 to 1800 dpi (140, 41, 21,
+  13, 7) agree with the step-count rule, which is the only check on them.
+- **Frame positions are the 135i's** (6438 + n × 10752 steps): no frame scan
+  of a 135 was captured. In the captured whole-strip image the frames sit
+  about 10730 steps apart, starting near 7090 steps from the loader home.
+- **Line margin.** The whole-strip pass reads 219 lines past 36000 at 3600
+  dpi; the same share is used for frames and lower resolutions.
+- **Calibration targets are the 135i's** visible-line targets (AFE peak
+  `0xD600`, shading white `0x16000`). The vendor's own shading tables on this
+  model were not compared.
+- **Multi-exposure and Multi-Pass** are allowed as on the 135i, with nothing
+  captured: the long pass keeps `0x90`-`0x92` at 0 and uses the step-time
+  shift above a 16-bit scan period.
+- **Start-up move.** With a holder in the slot the vendor's software moves it
+  at start-up (7200 steps forward with `0x09 = 0x08`) before the load. The
+  driver does not: `init()` moves nothing, and a load, eject or home first
+  checks the holder sensor. A holder removed while the scanner stays powered
+  therefore cannot start a move; `tests/test_135_session.py` covers this.
+- **Pass end.** The stop and park writes are the 135i's. The capture shows
+  the same `0x01 = 0x22` and `AGOHOME` park, with different lamp and GPIO
+  writes around them.
+
 ## Open capture gaps
 
 ### 8300i SE
@@ -1116,6 +1271,10 @@ See [§10.9](#109-open-gaps-8300i-se).
 ### 135i (usbmon set)
 
 See [§11.9](#119-open-gaps-135i).
+
+### 135
+
+See [§12.4](#124-open-gaps-135).
 
 ### 8100 V2
 

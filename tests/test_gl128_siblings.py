@@ -14,14 +14,15 @@ from pyopticfilm.device.gl128_common import (
     Gl128Common,
     dataclass_field_names,
 )
+from pyopticfilm.device.model_135 import MODEL_135, Model135
 from pyopticfilm.device.model_135i import MODEL_135I, Model135i
 from pyopticfilm.device.model_8100_v2 import MODEL_8100_V2, Model8100V2
 from pyopticfilm.device.model_8200i_se import MODEL_8200I_SE, Model8200iSE
 from pyopticfilm.device.model_8300i_se import MODEL_8300I_SE, Model8300iSE
 from pyopticfilm.device.protocol import Gl128Model
 
-_LEAVES = (MODEL_8200I_SE, MODEL_8100_V2, MODEL_8300I_SE, MODEL_135I)
-_LEAF_CLASSES = (Model8200iSE, Model8100V2, Model8300iSE, Model135i)
+_LEAVES = (MODEL_8200I_SE, MODEL_8100_V2, MODEL_8300I_SE, MODEL_135I, MODEL_135)
+_LEAF_CLASSES = (Model8200iSE, Model8100V2, Model8300iSE, Model135i, Model135)
 _FLATBED_LEAVES = (MODEL_8200I_SE, MODEL_8100_V2, MODEL_8300I_SE)
 
 
@@ -52,6 +53,10 @@ def test_siblings_do_not_subclass_each_other():
     for sibling in (Model8200iSE, Model8100V2, Model8300iSE):
         assert not issubclass(Model135i, sibling)
         assert not isinstance(MODEL_135I, sibling)
+        assert not issubclass(Model135, sibling)
+        assert not isinstance(MODEL_135, sibling)
+    assert not issubclass(Model135, Model135i)
+    assert not issubclass(Model135i, Model135)
     for model in _LEAVES:
         assert isinstance(model, Gl128Common)
         assert isinstance(model, Gl128Model)
@@ -86,7 +91,7 @@ def test_135i_divergent_fields_match_capture_catalog():
     assert m.model == "OpticFilm 135i"
     assert m.usb_product_id == 0x1436
     assert m.supports_infrared is True
-    assert m.scan_ready is False
+    assert m.scan_ready is True
     assert m.resolutions_dpi == (7200, 3600, 1800, 1200, 900, 720, 600, 300, 150)
     # vuescan open: 29 values differ from the SE boot blast, plus 0x114/0x115.
     se_diff = {a for a in INIT_REGS if INIT_REGS[a] != m.init_regs[a]}
@@ -112,6 +117,35 @@ def test_135i_divergent_fields_match_capture_catalog():
         assert m.pixel_clock_for_image(dpi) == clk
     assert m.slope_table_fast()[0] == 64817
     assert m.slope_table_slow()[0] == 34482
+    assert m.boot_blobs() == ()
+    assert m.boot_writes_layout_and_gpo() is False
+    assert m.boot_uploads_tables() is False
+
+
+def test_135_divergent_fields_match_capture_catalog():
+    m = MODEL_135
+    assert m.name == "plustek-opticfilm-135"
+    assert m.model == "OpticFilm 135"
+    assert m.usb_product_id == 0x1422
+    assert m.supports_infrared is False
+    assert m.scan_ready is False
+    assert m.resolutions_dpi == (3600, 1800, 1200, 900, 720, 600, 300, 150)
+    # The 135i boot table with 0x35, 0x3B and 0x3C changed.
+    diff = {a for a in MODEL_135I.init_regs if MODEL_135I.init_regs[a] != m.init_regs[a]}
+    assert diff == {0x35, 0x3B, 0x3C}
+    assert set(m.init_regs) == set(MODEL_135I.init_regs)
+    assert (m.asic_clock_boot_0x8c, m.asic_clock_scan_0x8c, m.asic_boot_0x0b) == (0x0D, 0x0C, 0x6C)
+    assert (m.memory_layout_regs[0xD0], m.memory_layout_regs[0xD1]) == (0x0A, 0x0A)
+    assert m.feed_steps_per_inch == 7200
+    assert (m.exposure_lperiod, m.exposure_short) == (14000, 14000)
+    assert m.image_lincnt_per_line == 1
+    assert m.usb_image_lincnt_half_lines is False
+    assert dict(m.shading_linesel_by_dpi) == {}
+    assert (m.register_dpiset_by_dpi[3600], m.lperiod_by_dpi[3600], m.dummy_by_dpi[3600]) == (1200, 13463, 0x10)
+    assert m.line_period_for(3600) == 13463
+    assert m.pixel_clock_for_image(3600) == 3
+    assert m.slope_table_fast()[0] == 37878
+    assert m.slope_table_slow()[0] == 60606
     assert m.boot_blobs() == ()
     assert m.boot_writes_layout_and_gpo() is False
     assert m.boot_uploads_tables() is False
