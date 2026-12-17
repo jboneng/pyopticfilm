@@ -82,8 +82,11 @@ MODEL_7600I_V2 = MODEL_8200I.__class__(
     # LPERIOD goes up to 65000 here (auto exposure, multi-exposure). Line
     # select 2 on top of that would overflow the 16-bit motor table at 7200 dpi
     # and triple the scan time for no gain in data rate, so the line select
-    # drops as the exposure rises: 7200 dpi runs 2 / 1 / 0 below LPERIOD
-    # 21000 / 42000 / above.
+    # is dropped once the exposure alone gives that line period: 7200 dpi runs
+    # 2 below LPERIOD 42000 and 0 from there. Line select 1 is never used at
+    # 7200 dpi: on hardware it returned no data and left the scan running
+    # (issue #186). Line select 0 at LPERIOD 14000 filled the image memory in
+    # Scan Lab, which reads about 9 MB/s.
     line_select_tracks_exposure=True,
     # The 7200 dpi stagger pattern follows the sensor column, as on the 8200i
     # and 8100; a full frame starts on sensor column 261, which is odd. The

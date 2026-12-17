@@ -406,7 +406,9 @@ def test_line_select_tracks_exposure_only_where_enabled():
     assert MODEL_8200I.line_select_tracks_exposure is False
     for model, lperiod, expected in (
         (MODEL_7600I_V2, 14000, 2),
-        (MODEL_7600I_V2, 30000, 1),
+        (MODEL_7600I_V2, 30000, 2),
+        (MODEL_7600I_V2, 41999, 2),
+        (MODEL_7600I_V2, 42000, 0),
         (MODEL_7600I_V2, 65000, 0),
         (MODEL_8200I, 14000, 2),
         (MODEL_8200I, 42000, 2),

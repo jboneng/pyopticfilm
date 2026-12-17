@@ -289,9 +289,10 @@ class Model8200i:
     #: the carriage; a missing resolution is 0. One line is output every
     #: ``n + 1`` exposure periods and the scan motor table is that much slower.
     line_select_by_dpi: Mapping[int, int] = field(default_factory=dict)
-    #: Lower the line select as LPERIOD rises, so the line period stays at the
-    #: table's value (``exposure_lperiod * (n + 1)``) instead of growing with
-    #: both. Off: the table value is used at every exposure.
+    #: Drop the line select to 0 once LPERIOD alone reaches the table's line
+    #: period (``exposure_lperiod * (n + 1)``); below that the table value is
+    #: used, with no values in between. Off: the table value is used at every
+    #: exposure.
     line_select_tracks_exposure: bool = False
     #: Clear and set ENBDRAM (``0x0B`` bit 3) after the boot table, as SilverFast does.
     boot_dram_toggle: bool = False

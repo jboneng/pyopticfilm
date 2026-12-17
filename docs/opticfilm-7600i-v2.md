@@ -93,15 +93,21 @@ calibrates white in the open zone instead (`calib_white_home_y_mm = 1.5`).
   much slower, which keeps the data rate of a 7200 dpi pass at what a slow USB
   read carries (issue #186). **Not from a 7600i v2 capture.**
   - On hardware (one unit, macOS) a 7200 dpi full frame read 441 MB in 119.9 s
-    (3.7 MB/s) with no stops. With line select 0 the same pass ran at 11.0 MB/s,
-    also without stops on that host; a slower reader may not keep up, so line
-    select 2 stays.
+    (3.7 MB/s) with no stops, with a timed reader and in Scan Lab.
+  - With line select 0 the same pass ran at 11.0 MB/s without stops with a timed
+    reader. Scan Lab reads about 9 MB/s on that host: the pass completed (50.4 s,
+    8.7 MB/s), but the image memory stayed full throughout. Line select 2 stays.
+  - **Line select 1 at 7200 dpi does not scan.** Four attempts at LPERIOD 14000
+    returned no data at the first calibration capture and left the scan running;
+    after the fourth the scanner needed a power cycle. The driver never uses it.
+    Line select 1 at 3600 dpi scans normally.
   - 3600 dpi has no line select, unlike the 8200i and 8100. It ran at 5.5 MB/s
     with no stops, and line select 1 took a 3600 dpi multi-exposure + infrared
     scan from 290 s to 407 s.
-  - The line select drops as LPERIOD rises (`line_select_tracks_exposure`), so the
-    7200 dpi line period stays at 42000 or above without growing further: 2 / 1 /
-    0 below LPERIOD 21000 / below 42000 / from 42000.
+  - The line select is dropped once LPERIOD alone gives the table's line period
+    (`line_select_tracks_exposure`): 7200 dpi runs 2 below LPERIOD 42000 and 0
+    from there. From LPERIOD 21000 to 41999 the line period is therefore 63000
+    to 126000, and the pass takes 1.5 times as long as line select 1 would.
   - The validated long exposures (42000, 56000, 65000) therefore run with line
     select 0 and their motor speed is unchanged. A fixed line select 2 at 7200 dpi
     would need a quarter-step time of 97500 at LPERIOD 65000, past the 16-bit
@@ -274,7 +280,7 @@ Independent reviews (filmscanner.info) report an effective resolution of about
 
 ## Open work
 
-- **7200 dpi line select in Scan Lab (issue #186):** the 7200 dpi runs so far
-  used a timed reader. Run a full frame in Scan Lab at line select 1 and 0 and
-  check for stops; if there are none, the 7200 dpi pass can run faster.
+- **7200 dpi between LPERIOD 21000 and 41999 (issue #186):** line select 2 at
+  these exposures has not been run on hardware. Line select 2 is validated at
+  LPERIOD 14000 and line select 0 from 42000.
 - **Chromogenic B&W:** confirm that the IR detector does not flag it.

@@ -1078,11 +1078,13 @@ class ScanSession:
         line_select = int(by_dpi.get(geometry.resolution, 0)) & 0x0F
         if line_select and getattr(self.model, "line_select_tracks_exposure", False):
             # The table value is for the model LPERIOD. A longer exposure slows
-            # the line rate by itself, so take the smallest line select that
-            # keeps the line period at or above the table's.
+            # the line rate by itself: once LPERIOD alone reaches the table's
+            # line period, the line select is dropped. Values in between are
+            # not used (line select 1 at 7200 dpi does not scan on the
+            # 7600i v2).
             floor = int(self.model.exposure_lperiod) * (line_select + 1)
-            needed = -(-floor // max(1, int(geometry.exposure_lperiod))) - 1
-            line_select = max(0, min(line_select, needed))
+            if int(geometry.exposure_lperiod) >= floor:
+                line_select = 0
         return line_select
 
     @staticmethod
