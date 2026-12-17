@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import json
+import time
 from dataclasses import replace
 from pathlib import Path
 
@@ -88,3 +89,36 @@ def test_saved_entries_are_not_reused_by_a_new_session(tmp_path: Path):
     # Replaced, not appended: the file keeps one entry per window.
     reloaded = Calibrator(None, cache_path=path, model=MODEL_8200I_SE, reuse_saved=True)
     assert [e.shading_blob for e in reloaded.cache.entries] == [b"SESSION2"]
+
+
+def _saved_entry(path: Path, *, age_s: float) -> None:
+    writer = Calibrator(None, cache_path=path, model=MODEL_8300I_SE)
+    writer.cache.upsert(replace(_entry(b"SAVED"), calibrated_at=time.time() - age_s))
+    writer.cache.save()
+
+
+def test_saved_entries_younger_than_the_limit_are_reused(tmp_path: Path):
+    path = tmp_path / "calib.json"
+    _saved_entry(path, age_s=10 * 60)
+
+    reloaded = Calibrator(None, cache_path=path, model=MODEL_8300I_SE, reuse_saved=True)
+    reloaded.cache.max_saved_age_s = 30 * 60
+    assert _find(reloaded.cache) is not None
+
+
+def test_saved_entries_older_than_the_limit_are_measured_again(tmp_path: Path):
+    path = tmp_path / "calib.json"
+    _saved_entry(path, age_s=45 * 60)
+
+    reloaded = Calibrator(None, cache_path=path, model=MODEL_8300I_SE, reuse_saved=True)
+    reloaded.cache.max_saved_age_s = 30 * 60
+    assert _find(reloaded.cache) is None
+    reloaded.cache.max_saved_age_s = None
+    assert _find(reloaded.cache) is not None  # no limit: any age, as before
+
+
+def test_this_sessions_entries_ignore_the_age_limit(tmp_path: Path):
+    cache = Calibrator(None, cache_path=tmp_path / "calib.json", model=MODEL_8300I_SE).cache
+    cache.max_saved_age_s = 1.0
+    cache.upsert(replace(_entry(b"OLD BUT OURS"), calibrated_at=time.time() - 3600))
+    assert _find(cache) is not None
