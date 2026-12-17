@@ -51,6 +51,8 @@ DATA_TIMEOUT_S = 30.0
 BULK_CHUNK_LINES = 8
 #: At most this often, ``on_rows`` gets the rows read so far.
 ON_ROWS_INTERVAL_S = 0.25
+#: Geometries decoded whole for ``on_rows`` stop their previews once one decode takes longer.
+ON_ROWS_MAX_DECODE_S = 0.05
 HOME_SCAN_PIXELS = 50
 HOME_SCAN_LINES = 3
 
@@ -544,29 +546,66 @@ class ScanSession:
         """Turn the bytes read so far into ``on_rows(rgb, total_lines)``.
 
         The rows go through the same pipeline and flat-field as the final image, without
-        the film-base stretch and the USB-end trim (both measure the whole frame). A row
-        that fails to decode is skipped: a preview never fails the scan.
+        the film-base stretch and the USB-end trim (both measure the whole frame).
+
+        Each call decodes only the rows that are new since the last one, plus the rows the
+        colour line shifts and the CCD stagger look ahead, into one preview image: a call
+        costs the same at the end of a pass as at its start, so the scanner's buffer does not
+        fill while it runs. (Decoding the whole buffer each time took 354 ms per call by the
+        end of a 3600 dpi frame, about 2 MB of data at line select 0.) Geometries that
+        average rows (Y oversampling, host downsampling) are decoded whole, and their
+        previews stop once one decode takes longer than ``ON_ROWS_MAX_DECODE_S``. A row that
+        fails to decode is skipped: a preview never fails the scan.
         """
         dark, white, planar = self._assembly_inputs(calib)
-        margin = int(geometry.optical_line_count) - int(geometry.lines)
+        line_bytes = int(geometry.line_bytes)
+        lines = int(geometry.lines)
+        margin = int(geometry.optical_line_count) - lines
+        incremental = (
+            int(geometry.optical_line_count) // max(1, lines) == 1
+            and int(getattr(geometry, "host_downsample", 1) or 1) == 1
+        )
+        frame = int(getattr(geometry, "frame_lines", 0) or 0)
+        total = frame if 0 < frame < lines else lines
+        state: dict = {"done": 0, "preview": None, "off": False}
+
+        def decode(buf: bytearray, start: int, n: int) -> np.ndarray:
+            part = replace(geometry, optical_line_count=n - start, lines=n - start - margin, frame_lines=0)
+            return self.pipeline.assemble(
+                bytes(buf[start * line_bytes : n * line_bytes]),
+                part,
+                dark=dark,
+                white=white,
+                planar=planar,
+                expose_base=False,
+                usb_end_drop=0,
+                quiet=True,
+            )
 
         def emit(buf: bytearray) -> None:
-            n = len(buf) // geometry.line_bytes
-            if n - margin < 1:
+            if state["off"]:
                 return
-            partial = replace(geometry, optical_line_count=n, lines=n - margin)
+            n = len(buf) // line_bytes
+            start = int(state["done"]) if incremental else 0
+            # More new rows than look-ahead rows: assemble() reads optical_line_count // lines
+            # as the Y oversampling, and a thinner slice would look oversampled and be averaged.
+            if n - margin - start <= margin:
+                return
             try:
-                rgb = self.pipeline.assemble(
-                    bytes(buf[: n * geometry.line_bytes]),
-                    partial,
-                    dark=dark,
-                    white=white,
-                    planar=planar,
-                    expose_base=False,
-                    usb_end_drop=0,
-                    quiet=True,
-                )
-                on_rows(rgb, int(geometry.lines))
+                if incremental:
+                    rgb = decode(buf, start, n)
+                    if state["preview"] is None:
+                        state["preview"] = np.empty((total,) + rgb.shape[1:], dtype=rgb.dtype)
+                    end = min(total, start + rgb.shape[0])
+                    state["preview"][start:end] = rgb[: end - start]
+                    state["done"] = end
+                    on_rows(state["preview"][:end], total)
+                else:
+                    started = time.monotonic()
+                    rgb = decode(buf, 0, n)
+                    if time.monotonic() - started > ON_ROWS_MAX_DECODE_S:
+                        state["off"] = True  # the next whole decode would take longer still
+                    on_rows(rgb, total)
             except Exception:
                 logger.debug("partial rows skipped", exc_info=True)
 
