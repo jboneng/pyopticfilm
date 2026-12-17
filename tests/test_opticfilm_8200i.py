@@ -333,6 +333,38 @@ def test_7600i_v2_scan_does_not_move_when_homing_fails(monkeypatch):
     assert len(_motor_starts(_register_writes(usb))) == before
 
 
+def _zmod_and_lperiod(lperiod: int, line_select: int, starty: int) -> tuple[int, int, int]:
+    usb = MockScannerTransport()
+    asic = create_asic(GenesysUsbProtocol(usb), MODEL_7600I_V2)
+    asic.init()
+    session = create_session(asic, MODEL_7600I_V2)
+    session._line_select_for = lambda _geometry: line_select
+    geo = replace(compute_geometry(7200, model=MODEL_7600I_V2), exposure_lperiod=lperiod, starty=starty)
+    session._configure(geo, image_pass=True)
+    regs = usb.registers
+    z1 = ((regs[0x60] << 16) | (regs[0x61] << 8) | regs[0x62]) & 0xFFFF
+    z2 = ((regs[0x63] << 16) | (regs[0x64] << 8) | regs[0x65]) & 0xFFFF
+    return z1, z2, (regs[0x38] << 8) | regs[0x39]
+
+
+def test_7600i_v2_zmod_stays_inside_the_exposure_period():
+    """Hardware (issue #186, 7200 dpi): with Z1MOD/Z2MOD at or past LPERIOD the capture never started.
+
+    Line select 1 at LPERIOD 14000 (FEEDL 845) returned no data, and line select 2 at LPERIOD 30000
+    (FEEDL 1349) never started its feed; both had Z = 16204 and 38204 from the line period.
+    """
+    for lperiod, line_select, starty in ((14000, 1, 212), (30000, 2, 338), (21000, 2, 338), (41999, 2, 212)):
+        z1, z2, reg_lperiod = _zmod_and_lperiod(lperiod, line_select, starty)
+        assert reg_lperiod == lperiod
+        assert z1 < lperiod and z2 < lperiod, (lperiod, line_select, z1, z2)
+
+
+def test_7600i_v2_zmod_unchanged_where_it_already_scanned():
+    # Line select 2 at LPERIOD 14000 ran on hardware with Z = 2204 (FEEDL 845 and 1349).
+    assert _zmod_and_lperiod(14000, 2, 212)[:2] == (2204, 2204)
+    assert _zmod_and_lperiod(14000, 2, 338)[:2] == (2204, 2204)
+
+
 def test_fast_feed_homes_first_when_not_at_home():
     usb = MockScannerTransport()
     asic = create_asic(GenesysUsbProtocol(usb), MODEL_8200I)

@@ -1027,7 +1027,11 @@ class ScanSession:
         cache[0x23] = min_restep & 0xFF
 
         ccdlmt = (cache.get(0x0C, 0) & 0x0F) + 1
-        exposure_mod = line_period * ccdlmt * tgtime
+        # Z1MOD/Z2MOD are a phase within the exposure period (LPERIOD), not the line period. With
+        # line select, a phase at or past LPERIOD never comes round: the 7600i v2 returned no data
+        # (line select 1, LPERIOD 14000) or never started the feed (line select 2, LPERIOD 30000)
+        # at 7200 dpi (issue #186). Where the phase is below LPERIOD this gives the same value.
+        exposure_mod = int(geometry.exposure_lperiod) * ccdlmt * tgtime
         z1, z2 = calculate_zmod(
             exposure_time=exposure_mod,
             slope_table=scan_slope.table,
