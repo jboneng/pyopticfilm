@@ -234,13 +234,16 @@ class Scanner:
         :class:`~pyopticfilm.exceptions.CalibrationError` when rejected.
 
         Film-loader models (OpticFilm 135i) calibrate visible and IR together,
-        so ``mode="infrared"`` runs the same calibration as ``"color"``.
+        so ``mode="infrared"`` runs the same calibration as ``"color"``. A
+        loader without infrared (OpticFilm 135) refuses ``mode="infrared"``.
         """
         self._ensure_scan_ready()
         self._ensure_open()
         if isinstance(self._model, Model7600iV1):
             raise NotImplementedError(f"{self._model.model} calibrates within each scan")
         if getattr(self._model, "film_loader", False) and mode == "infrared":
+            if not getattr(self._model, "supports_infrared", False):
+                raise ValueError(f"{self._model.model} has no infrared channel: use mode='color'.")
             mode = "color"
         if not self._asic._initialized:
             self._asic.init()

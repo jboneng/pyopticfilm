@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""Dump GL128 init+_configure register programs (SE / 8100 V2 / 8300i SE / 135i).
+"""Dump GL128 init+_configure register programs (SE / 8100 V2 / 8300i SE / 135i / 135).
 
 Usage:
     python tools/dump_gl128_setup_trace.py
@@ -19,6 +19,7 @@ sys.path.insert(0, str(ROOT / "tests"))
 from scanners.setup_gl128 import run_gl128_setup
 from scanners.trace_compare import dump_trace
 
+from pyopticfilm.device.model_135 import MODEL_135
 from pyopticfilm.device.model_135i import MODEL_135I
 from pyopticfilm.device.model_8100_v2 import MODEL_8100_V2
 from pyopticfilm.device.model_8200i_se import MODEL_8200I_SE
@@ -29,10 +30,12 @@ _MODELS = {
     "v2": (MODEL_8100_V2, "8100_v2", "OpticFilm 8100 (V2)"),
     "8300i": (MODEL_8300I_SE, "8300i_se", "OpticFilm 8300i SE"),
     "135i": (MODEL_135I, "135i", "OpticFilm 135i"),
+    "135": (MODEL_135, "135", "OpticFilm 135"),
 }
 _DPIS = (1200, 1800, 7200)
 #: The 135i at its captured resolutions (VueScan panorama, preview, frame scan).
-_DPIS_BY_MODEL = {"135i": (600, 1200, 7200)}
+#: The 135 at its captured resolution (3600) and one filled one; it has no 7200.
+_DPIS_BY_MODEL = {"135i": (600, 1200, 7200), "135": (1200, 3600)}
 
 
 def _out_path(folder: str, dpi: int) -> Path:
@@ -67,7 +70,7 @@ def _dump_one(key: str, dpi: int) -> Path:
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--model", choices=("se", "v2", "8300i", "135i", "all"), default="all")
+    parser.add_argument("--model", choices=("se", "v2", "8300i", "135i", "135", "all"), default="all")
     parser.add_argument("--dpi", type=int, default=0, help="One PPI, or 0 for the model's set")
     args = parser.parse_args()
     keys = tuple(_MODELS) if args.model == "all" else (args.model,)

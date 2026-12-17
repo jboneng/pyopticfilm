@@ -7,6 +7,7 @@ from pathlib import Path
 
 import pytest
 
+from pyopticfilm.device.model_135 import MODEL_135
 from pyopticfilm.device.model_135i import MODEL_135I
 from pyopticfilm.device.model_8100_v2 import MODEL_8100_V2
 from pyopticfilm.device.model_8200i_se import MODEL_8200I_SE
@@ -33,6 +34,8 @@ _CASES = (
     ("135i", MODEL_135I, 600),
     ("135i", MODEL_135I, 1200),
     ("135i", MODEL_135I, 7200),
+    ("135", MODEL_135, 1200),
+    ("135", MODEL_135, 3600),
 )
 
 

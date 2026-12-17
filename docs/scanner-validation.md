@@ -331,7 +331,7 @@ sequences (`usb/fake_gl843_v1.py`). Derived 7200 dpi IR and transformed defaults
 structural/simulation coverage; playback alone does not establish optical accuracy.
 See [opticfilm-7600i-v1.md](opticfilm-7600i-v1.md).
 
-## GL128 (8200i SE, 8100 V2, 8300i SE, 135i)
+## GL128 (8200i SE, 8100 V2, 8300i SE, 135i, 135)
 
 Use USB captures → golden traces when converting existing PCAP/PCAPNG files.
 Do not compare the GL128 path to SANE genesys (there is no GL128 command set).
@@ -357,6 +357,17 @@ and end-of-pass writes against the captures over `MockFilmLoaderTransport`,
 which `Scanner.open_fake` uses for this model
 (`docs/gl128-model-comparison.md` §11.8).
 
+The OpticFilm 135 (`07b3:1422`) is a fifth GL128 leaf and is **experimental**
+(`scan_ready=False`, no lock folder): the 135i's film loader without infrared.
+It comes from one USB capture of a 135 (start-up, load, calibration, a 3600
+dpi whole-strip pass, eject) and has not been run on hardware. It uses the
+135i's loader driver and session with toggle mode off
+(`Model135.toggle_infrared = False`). `tests/test_135_model.py` and
+`tests/test_135_session.py` check its boot, motor tables, calibration strips,
+single shading table and the 3600 dpi image pass against that capture; what
+is filled in rather than captured is listed in
+`docs/gl128-model-comparison.md` §12.4.
+
 CI goldens for ASIC `init()` + `Gl128ScanSession._configure()` (motors gated)
 live at:
 
@@ -365,6 +376,8 @@ live at:
 - `tests/traces/python/8300i_se/{1200,1800,7200}_rgb16_setup.json`
 - `tests/traces/python/135i/{600,1200,7200}_rgb16_setup.json` (the captured
   resolutions; loader session over `MockFilmLoaderTransport`)
+- `tests/traces/python/135/{1200,3600}_rgb16_setup.json` (3600 is the captured
+  resolution; experimental model)
 
 Regenerate after an intentional GL128 setup-register change:
 

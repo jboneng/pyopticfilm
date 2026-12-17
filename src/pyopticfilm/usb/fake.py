@@ -461,7 +461,8 @@ class MockFilmLoaderTransport(MockScannerTransport):
     :attr:`dark_level` with the lamp off, otherwise :attr:`visible_level` on
     visible lines and :attr:`ir_level` on IR lines (even lines while the
     toggle bit ``0x19`` bit 3 is set). AFE strips (``DPISET = 1200``, two lines) carry
-    :attr:`black_level` on their first 31 columns.
+    :attr:`black_level` on their first 31 columns. A loader model without
+    toggle mode (OpticFilm 135) has one-line AFE strips: :attr:`afe_strip_lines`.
     """
 
     holder_present: bool = True
@@ -471,6 +472,7 @@ class MockFilmLoaderTransport(MockScannerTransport):
     ir_level: int = 30000
     stop_in_feed: bool = False
     eject_needs_reinsert: bool = False
+    afe_strip_lines: int = 2
     _reverse: bool = False
     _ejecting: bool = False
     _ejected: bool = False
@@ -555,7 +557,7 @@ class MockFilmLoaderTransport(MockScannerTransport):
             values = np.asarray(self.visible_level, dtype=np.uint16)[channel]
             if self.registers.get(0x19, 0) & 0x08:
                 values = np.where(line % 2 == 0, np.uint16(self.ir_level), values)
-            if dpiset == 1200 and self._u(0x25, 3) == 2:
+            if dpiset == 1200 and self._u(0x25, 3) == self.afe_strip_lines:
                 values = np.where(column < 31, np.uint16(self.black_level), values)
         out = values.astype("<u2").tobytes()
         return out + bytes(size - len(out))
@@ -568,5 +570,7 @@ def mock_transport_for(model: FilmModel) -> MockScannerTransport:
     models get a flat field at home, so that their calibration passes.
     """
     if getattr(model, "film_loader", False):
-        return MockFilmLoaderTransport()
+        return MockFilmLoaderTransport(
+            afe_strip_lines=2 if getattr(model, "toggle_infrared", True) else 1
+        )
     return MockScannerTransport(home_field=getattr(model, "asic", "") == "GL128")

@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 from pyopticfilm._version import __version__
+from pyopticfilm.device.model_135 import MODEL_135, Model135
 from pyopticfilm.device.model_135i import MODEL_135I, Model135i
 from pyopticfilm.device.model_8100 import MODEL_8100, Model8100
 from pyopticfilm.device.model_8100_v2 import MODEL_8100_V2, Model8100V2
@@ -30,6 +31,7 @@ from pyopticfilm.scanner import Scanner, ScanStatus
 
 __all__ = [
     "KNOWN_MODELS",
+    "MODEL_135",
     "MODEL_135I",
     "MODEL_8100",
     "MODEL_8100_V2",
@@ -41,6 +43,7 @@ __all__ = [
     "CalibrationStripStallError",
     "DeviceNotFoundError",
     "DriverBindingError",
+    "Model135",
     "Model135i",
     "Model8100",
     "Model8100V2",

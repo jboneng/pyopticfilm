@@ -456,7 +456,8 @@ def _add_device_args(p: argparse.ArgumentParser) -> None:
     p.add_argument(
         "--override-hw-gate",
         action="store_true",
-        help="real USB only: unlock a model that is not scan_ready (Scan Lab's Override safety HW gate). "
+        help="real USB only: unlock a model that is not scan_ready (Scan Lab's Override safety HW gate); "
+        "on a film loader that is not scan_ready (OpticFilm 135) this also arms the loader motor. "
         "Stay at the scanner.",
     )
     p.add_argument("--name", default="cli-session")

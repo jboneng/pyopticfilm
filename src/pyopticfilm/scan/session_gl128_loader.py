@@ -20,6 +20,10 @@ the same scan line. ``infrared=False`` drops the IR half. What differs from
 Multi-exposure and Multi-Pass reuse the family pass sequence and merge
 (:meth:`Gl128ScanSession._run_multi_pass`); each pass is one feed and one
 toggle-mode pass, and the IR plane comes from the first short pass.
+
+A loader model without infrared (OpticFilm 135, ``image_lincnt_per_line`` 1)
+runs the same session with one sensor line per output line: the pass buffer
+is the visible image, there is no IR plane and ``infrared=True`` is refused.
 """
 
 from __future__ import annotations
@@ -155,11 +159,16 @@ class Gl128LoaderScanSession(Gl128ScanSession):
         validate_manual_exposure(me_short_exposure, label="me_short_exposure")
         validate_manual_exposure(me_long_exposure, label="me_long_exposure")
         validate_n_passes(n_passes)
+        has_ir = bool(getattr(self.model, "supports_infrared", False))
         if mode != "color":
+            if not has_ir:
+                raise ValueError(f"{self.model.model} has no infrared channel: use mode='color'.")
             raise ValueError(
                 f"{self.model.model} scans RGB and IR together: use mode='color' "
                 "(with infrared=True for the IR plane)."
             )
+        if infrared and not has_ir:
+            raise ValueError(f"{self.model.model} has no infrared channel: infrared=True is not available.")
         if frame is not None and int(frame) < 0:
             raise ValueError(f"frame must be >= 0 or None, got {frame}")
         multi = multi_exposure or n_passes > 1
@@ -305,7 +314,7 @@ class Gl128LoaderScanSession(Gl128ScanSession):
         progress: Callable[[float], None] | None = None,
         cancel: threading.Event | None = None,
     ) -> memoryview:
-        """One toggle-mode pass; returns the visible half and keeps the first IR half."""
+        """One pass; in toggle mode returns the visible half and keeps the first IR half."""
         raw = super().acquire_raw(
             geometry,
             method="transparency",
@@ -315,6 +324,8 @@ class Gl128LoaderScanSession(Gl128ScanSession):
             cancel=cancel,
         )
         del method
+        if geometry.lincnt_per_line <= 1:
+            return raw
         visible, ir = split_toggle_lines(
             raw, line_bytes=geometry.line_bytes, pairs=plane_geometry(geometry).optical_line_count
         )
