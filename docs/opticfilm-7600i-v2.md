@@ -95,8 +95,11 @@ calibrates white in the open zone instead (`calib_white_home_y_mm = 1.5`).
   hardware runs below (one unit, macOS).
   - With line select 1, a full frame in Scan Lab read 441 MB in 79.9 s
     (5.5 MB/s, 11.2 ms per line) with no stops and the image memory near empty.
-    That run forced line select 1 on a build whose default was 2; the default
-    itself has not been run on hardware yet.
+    That run forced line select 1 on a build whose default was 2. With line
+    select 1 as the default, the eight 7200 dpi calibration captures of a
+    Scan Lab scan ran at it with no stops; the image pass of that scan ran at
+    a longer exposure (see below), so no image pass has run on the default at
+    LPERIOD 14000.
   - With line select 2, as on the 8200i and 8100, the same pass read 441 MB in
     119.9 s (3.7 MB/s) with no stops, with a timed reader and in Scan Lab. It
     was the default before and is half again as slow for no gain.
@@ -124,8 +127,13 @@ calibrates white in the open zone instead (`calib_white_home_y_mm = 1.5`).
     171.3 s (2.6 MB/s, 23.99 ms per line) with no stops. The short pass ran at
     line select 2. The two passes lined up to within 0.06 px, and the merged
     image has no zipper pattern and no repeated or skipped rows. That long pass
-    now runs at line select 0 (line period 30000, about 5.1 MB/s), which has
-    not been run on hardware.
+    now runs at line select 0 (line period 30000, about 5.1 MB/s).
+  - Line select 0 between LPERIOD 28000 and 41999 ran on hardware in a 7200 dpi
+    full-frame scan with Scan Lab's defaults: auto exposure set LPERIOD 32095,
+    and the image pass read 441 MB in 91.6 s (4.8 MB/s, 12.8 ms per line) with
+    no stops and the image memory near empty (4,052 valid words at most). Odd
+    and even columns were within 0.07 rows across the width, with no repeated
+    rows. The whole scan took 246 s.
   - The validated long exposures (42000, 56000, 65000) run with line select 0,
     as before, and their motor speed is unchanged.
   - The image memory settings (`0x0B = 0x4A`, layout `0xE0–0xF7`) are not changed;
@@ -302,8 +310,12 @@ Independent reviews (filmscanner.info) report an effective resolution of about
 
 ## Open work
 
-- **7200 dpi line select on hardware (issue #186):** line select 1 is now the
-  default at LPERIOD 14000 (see Line select above). Still to run on a 7600i v2:
-  a 7200 dpi full frame on the default, and a pass with LPERIOD from 28000 to
-  41999, which now runs at line select 0 instead of 1.
+- **Calibration captures that start with the image memory full (issue #186):**
+  in the 7200 dpi Scan Lab scan on the line select 1 default, two calibration
+  captures (1076 and 618 lines) had 504,084 valid words at the first poll after
+  the feed finished, against 13,872 and 10,260 in an earlier run with the same
+  register values. Both drained in about 1.2 s and then ran at the line select
+  1 rate, and no read waited long enough to be a stop. The cause is not known;
+  in the 1076-line capture the feed finished 1.2 s sooner than in the earlier
+  run.
 - **Chromogenic B&W:** confirm that the IR detector does not flag it.
