@@ -87,19 +87,23 @@ calibrates white in the open zone instead (`calib_white_home_y_mm = 1.5`).
     5.9 steps past its nominal stop (`prefeed_offset_steps = 6`). Position against
     a direct feed was +0.01 px at 1800 dpi and −0.42 px at 7200 dpi. A 7200-dpi
     crop dropped from 132 s to 20 s, and a 7200-dpi full frame takes 239 s.
-- **Line select** (`0x1E` low nibble, `line_select_by_dpi`): 2 at 7200 dpi at
-  LPERIOD 14000, as on the 8200i and 8100, and 0 at the other resolutions. One
-  line is output every `n + 1` exposure periods and the scan motor table is that
-  much slower, which keeps the data rate of a 7200 dpi pass at what a slow USB
-  read carries (issue #186). **Not from a 7600i v2 capture.**
-  - On hardware (one unit, macOS) a 7200 dpi full frame read 441 MB in 119.9 s
-    (3.7 MB/s) with no stops, with a timed reader and in Scan Lab.
-  - With line select 0 the same pass ran at 11.0 MB/s without stops with a timed
+- **Line select** (`0x1E` low nibble, `line_select_by_dpi`): 1 at 7200 dpi at
+  LPERIOD 14000 and 0 at the other resolutions. One line is output every
+  `n + 1` exposure periods and the scan motor table is that much slower, which
+  keeps the data rate of a 7200 dpi pass at what a slow USB read carries
+  (issue #186). **Not from a 7600i v2 capture;** the value was chosen from the
+  hardware runs below (one unit, macOS).
+  - With line select 1, a full frame in Scan Lab read 441 MB in 79.9 s
+    (5.5 MB/s, 11.2 ms per line) with no stops and the image memory near empty.
+    That run forced line select 1 on a build whose default was 2; the default
+    itself has not been run on hardware yet.
+  - With line select 2, as on the 8200i and 8100, the same pass read 441 MB in
+    119.9 s (3.7 MB/s) with no stops, with a timed reader and in Scan Lab. It
+    was the default before and is half again as slow for no gain.
+  - With line select 0 the pass ran at 11.0 MB/s without stops with a timed
     reader. Scan Lab reads about 9 MB/s on that host: the pass completed (50.4 s,
-    8.7 MB/s), but the image memory stayed full throughout. Line select 2 stays.
-  - With line select 1 forced at LPERIOD 14000, a full frame in Scan Lab read
-    441 MB in 79.9 s (5.5 MB/s, 11.2 ms per line) with no stops and the image
-    memory near empty. The driver still uses line select 2 at that exposure.
+    8.7 MB/s), but the image memory stayed full throughout, so line select 0 is
+    not used at this exposure.
   - **Motor phase (`Z1MOD`/`Z2MOD`).** With the phase taken modulo the line
     period it could land at or past LPERIOD, and the capture then never started:
     line select 1 at LPERIOD 14000 (phase 16204) returned no data in four of
@@ -112,17 +116,18 @@ calibrates white in the open zone instead (`calib_white_home_y_mm = 1.5`).
     with no stops, and line select 1 took a 3600 dpi multi-exposure + infrared
     scan from 290 s to 407 s.
   - The line select drops as LPERIOD rises (`line_select_tracks_exposure`), so the
-    7200 dpi line period stays at 42000 or above without growing further: 2 / 1 /
-    0 below LPERIOD 21000 / below 42000 / from 42000.
-  - On hardware, a 7200 dpi full-frame multi-exposure scan with the long pass at
+    7200 dpi line period stays at 28000 or above without growing further: 1
+    below LPERIOD 28000 and 0 from there.
+  - Under the earlier stepping (2 / 1 / 0 below LPERIOD 21000 / below 42000 /
+    from 42000), a 7200 dpi full-frame multi-exposure scan with the long pass at
     LPERIOD 30000 ran that pass at line select 1 (line period 60000): 441 MB in
     171.3 s (2.6 MB/s, 23.99 ms per line) with no stops. The short pass ran at
     line select 2. The two passes lined up to within 0.06 px, and the merged
-    image has no zipper pattern and no repeated or skipped rows.
-  - The validated long exposures (42000, 56000, 65000) therefore run with line
-    select 0 and their motor speed is unchanged. A fixed line select 2 at 7200 dpi
-    would need a quarter-step time of 97500 at LPERIOD 65000, past the 16-bit
-    motor table.
+    image has no zipper pattern and no repeated or skipped rows. That long pass
+    now runs at line select 0 (line period 30000, about 5.1 MB/s), which has
+    not been run on hardware.
+  - The validated long exposures (42000, 56000, 65000) run with line select 0,
+    as before, and their motor speed is unchanged.
   - The image memory settings (`0x0B = 0x4A`, layout `0xE0–0xF7`) are not changed;
     the 8200i's larger image memory is not assumed for this board.
 - **Auto exposure** (`auto_exposure_target = 48000`; the colour pass of single
@@ -297,8 +302,8 @@ Independent reviews (filmscanner.info) report an effective resolution of about
 
 ## Open work
 
-- **7200 dpi at line select 1 by default (issue #186):** a full frame at
-  LPERIOD 14000 ran clean in Scan Lab at line select 1 on one unit and host
-  (see Line select above). Making it the default would cut the image pass from
-  about 120 s to 80 s. Not changed yet.
+- **7200 dpi line select on hardware (issue #186):** line select 1 is now the
+  default at LPERIOD 14000 (see Line select above). Still to run on a 7600i v2:
+  a 7200 dpi full frame on the default, and a pass with LPERIOD from 28000 to
+  41999, which now runs at line select 0 instead of 1.
 - **Chromogenic B&W:** confirm that the IR detector does not flag it.
