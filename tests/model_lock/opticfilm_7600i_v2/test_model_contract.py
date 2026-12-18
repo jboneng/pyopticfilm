@@ -44,7 +44,7 @@ def test_exposure_and_feed_overrides():
 
 
 def test_line_select_and_stagger_overrides():
-    assert dict(MODEL_7600I_V2.line_select_by_dpi) == {900: 0, 1800: 0, 3600: 0, 7200: 2}
+    assert dict(MODEL_7600I_V2.line_select_by_dpi) == {900: 0, 1800: 0, 3600: 0, 7200: 1}
     assert MODEL_7600I_V2.line_select_tracks_exposure is True
     assert MODEL_7600I_V2.stagger_follows_sensor_column is True
     # The image memory settings stay as they were.
