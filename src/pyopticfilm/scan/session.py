@@ -468,10 +468,13 @@ class ScanSession:
             else:
                 # Genesys (GL845/843/842): host dark/white stretch — never the
                 # SE ``run_asic_shading`` path (those ASICs do not implement it).
+                # Pass cancel only when there is one, for calibrators without the argument.
+                cancel_kw = {} if cancel is None else {"cancel": cancel}
                 calib = self.calibrator.ensure_host_calib(
                     calib_geo,
                     method=method,
                     mode="infrared" if method == "infrared" else "color",
+                    **cancel_kw,
                 )
                 if calib is not None and method == "transparency":
                     if auto_exposure:

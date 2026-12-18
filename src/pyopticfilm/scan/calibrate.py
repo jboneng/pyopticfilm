@@ -8,6 +8,7 @@ import hashlib
 import inspect
 import json
 import os
+import threading
 import time
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
@@ -18,7 +19,7 @@ import numpy as np
 
 from pyopticfilm.device.model_8200i import MODEL_8200I
 from pyopticfilm.device.protocol import AsicDriver, FilmModel
-from pyopticfilm.exceptions import AsicError, CalibrationError, ScanError, ScannerStuckError
+from pyopticfilm.exceptions import AsicError, CalibrationError, ScanCancelled, ScanError, ScannerStuckError
 from pyopticfilm.logging import get_logger
 from pyopticfilm.scan.geometry import ScanGeometry, compute_calib_geometry, compute_geometry
 from pyopticfilm.scan.pipeline import ImagePipeline
@@ -349,6 +350,8 @@ class Calibrator:
         self.cache.load()
         self.pipeline = ImagePipeline(model)
         self._active: CalibEntry | None = None
+        #: The scan's cancel event while :meth:`run` measures (checked before each capture).
+        self._cancel: threading.Event | None = None
         #: Entry whose AHB blob is currently loaded in ASIC DVDSET RAM (may lag
         #: ``_active`` when :meth:`find_for_scan` points at a different window).
         self._loaded_asic_shading: CalibEntry | None = None
@@ -786,10 +789,12 @@ class Calibrator:
         *,
         method: str = "transparency",
         mode: str = "color",
+        cancel: threading.Event | None = None,
     ) -> CalibEntry:
         """Genesys path: cached host dark/white, or measure via :meth:`run`.
 
-        Never calls :meth:`ensure_colour_asic_shading` (SE / GL128 only).
+        Never calls :meth:`ensure_colour_asic_shading` (SE / GL128 only). ``cancel`` stops a
+        measurement at its next capture.
         """
         if method not in {"transparency", "infrared"}:
             raise ValueError(f"Unsupported method {method!r}")
@@ -811,6 +816,7 @@ class Calibrator:
             resolution=geometry.resolution,
             mode=mode,
             geometry=geometry,
+            cancel=cancel,
         )
 
     def upload_asic_shading(
@@ -832,8 +838,29 @@ class Calibrator:
         force: bool = False,
         area: tuple[float, float, float, float] | None = None,
         geometry: ScanGeometry | None = None,
+        cancel: threading.Event | None = None,
     ) -> CalibEntry:
-        """Run dark (if color) + white shading for ``resolution`` / ``mode``."""
+        """Run dark (if color) + white shading for ``resolution`` / ``mode``.
+
+        ``cancel`` stops the calibration at its next capture, or during one. Without it, a
+        Stop pressed during a calibration waited for the whole calibration (about a minute
+        at 3600 dpi on the 7600i v2).
+        """
+        self._cancel = cancel
+        try:
+            return self._run(resolution=resolution, mode=mode, force=force, area=area, geometry=geometry)
+        finally:
+            self._cancel = None
+
+    def _run(
+        self,
+        *,
+        resolution: int,
+        mode: str,
+        force: bool,
+        area: tuple[float, float, float, float] | None,
+        geometry: ScanGeometry | None,
+    ) -> CalibEntry:
         if self.asic is None:
             raise CalibrationError("Calibrator has no ASIC handle")
         if mode == "gray":
@@ -1149,6 +1176,9 @@ class Calibrator:
         from pyopticfilm.scan.session import ScanSession
 
         assert isinstance(session, ScanSession)  # Gl128ScanSession is a subclass
+        cancel = self._cancel
+        if cancel is not None and cancel.is_set():
+            raise ScanCancelled("cancelled during calibration")
         self.asic.set_scan_method(method)
         if lamp_on:
             self.asic.lamp_on()
@@ -1161,6 +1191,7 @@ class Calibrator:
             method=method,
             lamp_on=lamp_on,
             start_motor=start_motor,
+            cancel=cancel,
         )
         # Raw linear columns: the film-base stretch would lift dark to white's peak.
         rgb = self.pipeline.assemble(raw, geometry, expose_base=False)
