@@ -219,6 +219,10 @@ class CalibCache:
     lamp, sensor temperature, or even the scanner itself may have changed
     since, and GL128 units all report the same USB serial, so nothing on the
     wire tells one unit from another. Each session measures once per window.
+
+    ``max_saved_age_s`` bounds that reuse: with ``reuse_saved`` set, an entry from
+    the file is returned only if it was measured at most that many seconds ago
+    (``calibrated_at``). Entries measured in this session are always returned.
     """
 
     def __init__(
@@ -227,10 +231,12 @@ class CalibCache:
         *,
         fingerprint: str | None = None,
         reuse_saved: bool = False,
+        max_saved_age_s: float | None = None,
     ) -> None:
         self.path = path or default_cache_path()
         self.fingerprint = fingerprint
         self.reuse_saved = reuse_saved
+        self.max_saved_age_s = max_saved_age_s
         self.entries: list[CalibEntry] = []
         #: ``id()`` of entries that came from the file rather than this session.
         self._saved: set[int] = set()
@@ -239,7 +245,14 @@ class CalibCache:
         return self.fingerprint is None or entry.fingerprint == self.fingerprint
 
     def _visible(self, entry: CalibEntry) -> bool:
-        return self._same_model(entry) and (self.reuse_saved or id(entry) not in self._saved)
+        if not self._same_model(entry):
+            return False
+        if id(entry) not in self._saved:
+            return True
+        if not self.reuse_saved:
+            return False
+        limit = self.max_saved_age_s
+        return limit is None or 0.0 <= time.time() - float(entry.calibrated_at) <= limit
 
     def load(self) -> bool:
         if not self.path.exists():
