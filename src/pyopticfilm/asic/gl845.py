@@ -481,6 +481,13 @@ class Gl845:
             logger.info("already at home")
             return
 
+        if self.REVERSE_SCAN_HOME and not self.is_motor_stopped():
+            # A feed keeps running after SCAN is cleared. A cancel during the pre-feed timed out
+            # its 1 s stop, and the reverse seek then started on the moving motor: the carriage
+            # ground (7600i v2, issue #186). Stop it first, and do not seek if it keeps running.
+            logger.warning("motor still running before home; stopping it first")
+            self.stop_motor(timeout_s=timeout_s)
+
         if not wait:
             self._start_home_seek()
             if self._forward_home():
