@@ -87,15 +87,38 @@ calibrates white in the open zone instead (`calib_white_home_y_mm = 1.5`).
     5.9 steps past its nominal stop (`prefeed_offset_steps = 6`). Position against
     a direct feed was +0.01 px at 1800 dpi and −0.42 px at 7200 dpi. A 7200-dpi
     crop dropped from 132 s to 20 s, and a 7200-dpi full frame takes 239 s.
-- **Line select** (`0x1E` low nibble, `line_select_by_dpi`): 1 at 3600 dpi and 2 at
-  7200 dpi at LPERIOD 14000, as on the 8200i and 8100. One line is output every
-  `n + 1` exposure periods and the scan motor table is that much slower, which
-  keeps the data rate of a 7200 dpi pass at what the USB read carries (issue #186).
-  **Not from a 7600i v2 capture and not yet run on a 7600i v2.**
+- **Line select** (`0x1E` low nibble, `line_select_by_dpi`): 2 at 7200 dpi at
+  LPERIOD 14000, as on the 8200i and 8100, and 0 at the other resolutions. One
+  line is output every `n + 1` exposure periods and the scan motor table is that
+  much slower, which keeps the data rate of a 7200 dpi pass at what a slow USB
+  read carries (issue #186). **Not from a 7600i v2 capture.**
+  - On hardware (one unit, macOS) a 7200 dpi full frame read 441 MB in 119.9 s
+    (3.7 MB/s) with no stops, with a timed reader and in Scan Lab.
+  - With line select 0 the same pass ran at 11.0 MB/s without stops with a timed
+    reader. Scan Lab reads about 9 MB/s on that host: the pass completed (50.4 s,
+    8.7 MB/s), but the image memory stayed full throughout. Line select 2 stays.
+  - With line select 1 forced at LPERIOD 14000, a full frame in Scan Lab read
+    441 MB in 79.9 s (5.5 MB/s, 11.2 ms per line) with no stops and the image
+    memory near empty. The driver still uses line select 2 at that exposure.
+  - **Motor phase (`Z1MOD`/`Z2MOD`).** With the phase taken modulo the line
+    period it could land at or past LPERIOD, and the capture then never started:
+    line select 1 at LPERIOD 14000 (phase 16204) returned no data in four of
+    four attempts and in the end needed a power cycle, and line select 2 at
+    LPERIOD 30000 (phase 38204) stalled the feed at 0 steps. The phase is now
+    taken within LPERIOD. With that, 7200 dpi crops scanned with no stops at
+    line select 1 and LPERIOD 14000 (11.2 ms per line, calibration included)
+    and at line select 2 and LPERIOD 30000 (36.0 ms per line).
+  - 3600 dpi has no line select, unlike the 8200i and 8100. It ran at 5.5 MB/s
+    with no stops, and line select 1 took a 3600 dpi multi-exposure + infrared
+    scan from 290 s to 407 s.
   - The line select drops as LPERIOD rises (`line_select_tracks_exposure`), so the
-    line period stays at 28000 (3600 dpi) or 42000 (7200 dpi) or above without
-    growing further: 7200 dpi runs 2 / 1 / 0 below LPERIOD 21000 / below 42000 /
-    from 42000, 3600 dpi 1 / 0 below / from 28000.
+    7200 dpi line period stays at 42000 or above without growing further: 2 / 1 /
+    0 below LPERIOD 21000 / below 42000 / from 42000.
+  - On hardware, a 7200 dpi full-frame multi-exposure scan with the long pass at
+    LPERIOD 30000 ran that pass at line select 1 (line period 60000): 441 MB in
+    171.3 s (2.6 MB/s, 23.99 ms per line) with no stops. The short pass ran at
+    line select 2. The two passes lined up to within 0.06 px, and the merged
+    image has no zipper pattern and no repeated or skipped rows.
   - The validated long exposures (42000, 56000, 65000) therefore run with line
     select 0 and their motor speed is unchanged. A fixed line select 2 at 7200 dpi
     would need a quarter-step time of 97500 at LPERIOD 65000, past the 16-bit
@@ -274,7 +297,8 @@ Independent reviews (filmscanner.info) report an effective resolution of about
 
 ## Open work
 
-- **Line select and stagger sign (issue #186):** run a full-frame 7200 dpi scan.
-  Check that the carriage moves without stops, and that edges show no zipper
-  pattern between even and odd columns.
+- **7200 dpi at line select 1 by default (issue #186):** a full frame at
+  LPERIOD 14000 ran clean in Scan Lab at line select 1 on one unit and host
+  (see Line select above). Making it the default would cut the image pass from
+  about 120 s to 80 s. Not changed yet.
 - **Chromogenic B&W:** confirm that the IR detector does not flag it.

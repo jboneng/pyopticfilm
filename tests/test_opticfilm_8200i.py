@@ -453,7 +453,11 @@ def test_unstagger_follows_the_sensor_column():
 
 
 def test_7600i_v2_takes_line_select_and_stagger_but_keeps_its_memory():
-    assert dict(MODEL_7600I_V2.line_select_by_dpi) == dict(MODEL_8200I.line_select_by_dpi)
+    # 7200 dpi as on the 8200i; 3600 dpi keeps line select 0 on this model.
+    assert dict(MODEL_7600I_V2.line_select_by_dpi) == {
+        **MODEL_8200I.line_select_by_dpi,
+        3600: 0,
+    }
     assert MODEL_7600I_V2.stagger_follows_sensor_column is True
     assert compute_geometry(7200, model=MODEL_7600I_V2).stagger_phase == 261
     assert MODEL_7600I_V2.boot_dram_toggle is False
@@ -474,7 +478,10 @@ def test_line_select_tracks_exposure_only_where_enabled():
     assert MODEL_8200I.line_select_tracks_exposure is False
     for model, lperiod, expected in (
         (MODEL_7600I_V2, 14000, 2),
-        (MODEL_7600I_V2, 30000, 1),
+        (MODEL_7600I_V2, 20999, 2),
+        (MODEL_7600I_V2, 21000, 1),
+        (MODEL_7600I_V2, 41999, 1),
+        (MODEL_7600I_V2, 42000, 0),
         (MODEL_7600I_V2, 65000, 0),
         (MODEL_8200I, 14000, 2),
         (MODEL_8200I, 42000, 2),

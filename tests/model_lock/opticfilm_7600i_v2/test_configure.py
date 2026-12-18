@@ -48,7 +48,7 @@ def _slope_uploads(usb):
     [
         (900, 256, 10544, 5787, 16133),
         (1800, 260, 10500, 11520, 16148),
-        (3600, 260, 10532, 23112, 16153),
+        (3600, 260, 10532, 23112, 16152),
         (7200, 261, 10549, 46296, 16153),
     ],
 )
@@ -81,12 +81,13 @@ def test_me_long_pass_writes_lperiod():
     [
         (900, 14000, 0, 875),
         (1800, 14000, 0, 1750),
-        (3600, 14000, 1, 7000),
+        (3600, 14000, 0, 3500),
         (7200, 14000, 2, 21000),
-        # A longer exposure lowers the line select: the line period stays at
-        # the table's 28000 (3600 dpi) / 42000 (7200 dpi) or above.
-        (3600, 20000, 1, 10000),
+        # 3600 dpi runs without line select at every exposure.
+        (3600, 20000, 0, 5000),
         (3600, 28000, 0, 7000),
+        # A longer exposure lowers the 7200 dpi line select: the line period
+        # stays at the table's 42000 or above.
         (7200, 20000, 2, 30000),
         (7200, 21000, 1, 21000),
         (7200, 41999, 1, 41999),
@@ -98,8 +99,9 @@ def test_me_long_pass_writes_lperiod():
     ],
 )
 def test_line_select_and_scan_motor_table(dpi, lperiod, line_select, cruise):
-    # Line select as on the 8200i and 8100 (issue #186), not from a 7600i v2
-    # capture. The quarter-step time is LPERIOD * (line select + 1) * dpi / 3600 / 4.
+    # 7200 dpi line select as on the 8200i and 8100 (issue #186), not from a
+    # 7600i v2 capture; 3600 dpi ran without stops at line select 0 on hardware.
+    # The quarter-step time is LPERIOD * (line select + 1) * dpi / 3600 / 4.
     usb, session = _session()
     geo = replace(compute_geometry(dpi, model=MODEL_7600I_V2), exposure_lperiod=lperiod)
     session._configure(geo)
