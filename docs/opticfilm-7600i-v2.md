@@ -97,6 +97,9 @@ calibrates white in the open zone instead (`calib_white_home_y_mm = 1.5`).
   - With line select 0 the same pass ran at 11.0 MB/s without stops with a timed
     reader. Scan Lab reads about 9 MB/s on that host: the pass completed (50.4 s,
     8.7 MB/s), but the image memory stayed full throughout. Line select 2 stays.
+  - With line select 1 forced at LPERIOD 14000, a full frame in Scan Lab read
+    441 MB in 79.9 s (5.5 MB/s, 11.2 ms per line) with no stops and the image
+    memory near empty. The driver still uses line select 2 at that exposure.
   - **Motor phase (`Z1MOD`/`Z2MOD`).** With the phase taken modulo the line
     period it could land at or past LPERIOD, and the capture then never started:
     line select 1 at LPERIOD 14000 (phase 16204) returned no data in four of
@@ -111,6 +114,11 @@ calibrates white in the open zone instead (`calib_white_home_y_mm = 1.5`).
   - The line select drops as LPERIOD rises (`line_select_tracks_exposure`), so the
     7200 dpi line period stays at 42000 or above without growing further: 2 / 1 /
     0 below LPERIOD 21000 / below 42000 / from 42000.
+  - On hardware, a 7200 dpi full-frame multi-exposure scan with the long pass at
+    LPERIOD 30000 ran that pass at line select 1 (line period 60000): 441 MB in
+    171.3 s (2.6 MB/s, 23.99 ms per line) with no stops. The short pass ran at
+    line select 2. The two passes lined up to within 0.06 px, and the merged
+    image has no zipper pattern and no repeated or skipped rows.
   - The validated long exposures (42000, 56000, 65000) therefore run with line
     select 0 and their motor speed is unchanged. A fixed line select 2 at 7200 dpi
     would need a quarter-step time of 97500 at LPERIOD 65000, past the 16-bit
@@ -289,10 +297,8 @@ Independent reviews (filmscanner.info) report an effective resolution of about
 
 ## Open work
 
-- **7200 dpi at line select 1 (issue #186):** a full frame at LPERIOD 14000
-  would read about 5.5 MB/s, under Scan Lab's 9 MB/s. Only a crop has run so
-  far. If a full frame in Scan Lab keeps the buffer near empty, 7200 dpi can
-  use line select 1 at LPERIOD 14000 and the image pass gets a third shorter.
-- **7200 dpi between LPERIOD 21000 and 41999 (issue #186):** line select 1 at
-  these exposures has not been run on hardware.
+- **7200 dpi at line select 1 by default (issue #186):** a full frame at
+  LPERIOD 14000 ran clean in Scan Lab at line select 1 on one unit and host
+  (see Line select above). Making it the default would cut the image pass from
+  about 120 s to 80 s. Not changed yet.
 - **Chromogenic B&W:** confirm that the IR detector does not flag it.
