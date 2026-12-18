@@ -67,8 +67,9 @@ image quality over the whole frame were judged by the tester, not reviewed here.
 ## Scan speed, image memory and stagger
 
 These three follow SilverFast captures of the 8200i and the hardware results
-on the OpticFilm 8100 ([notes](opticfilm-8100.md), issue #186). **They have not
-been run on an 8200i yet.**
+on the OpticFilm 8100 ([notes](opticfilm-8100.md), issue #186). A tester has
+since run a 7200 dpi scan in Scan Lab on an 8200i and reported the carriage
+stops and the stagger error gone. No timings or row measurements were taken.
 
 - **Line select:** `0x1E` low nibble 0 / 0 / 1 / 2 at 900 / 1800 / 3600 /
   7200 dpi, as in SilverFast's image passes (`06_ppi_ladder`, `04_color_7200`).
@@ -115,11 +116,13 @@ Host-side dark and white flat-field, as on the 7600i v2:
 
 ## Open work
 
-- **Line select, image memory and stagger on hardware.** Run full-frame scans
-  at 3600 and 7200 dpi: listen for pauses, and check edges at 7200 dpi for the
-  zipper pattern.
+- **Line select, image memory and stagger, measured.** The 7200 dpi check in
+  Scan Lab was by eye and ear. Still open: read timings and the buffer level
+  at 3600 and 7200 dpi, and the even/odd row offset at 7200 dpi.
 - **Multi-exposure on hardware.** Run it, then tune the long-pass limit and
-  exposure ratio from measurements.
+  exposure ratio from measurements. At 3600 and 7200 dpi the long pass runs
+  with line select, where the motor phase fix from issue #186 applies; that
+  case has not been run on an 8200i.
 - **Auto-exposure prescan** is off (`auto_exposure_target=None`); the 7600i v2
   target has not been checked on this model.
 - **Pass-to-pass position.** One colour + infrared run measured a 6-line
