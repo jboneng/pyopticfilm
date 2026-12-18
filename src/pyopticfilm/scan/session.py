@@ -49,6 +49,10 @@ PREFEED_AREA = (0.0, 0.0, 0.05, 0.01)
 FAST_FEED_MIN_STEPS = 100
 DATA_TIMEOUT_S = 30.0
 BULK_CHUNK_LINES = 8
+#: At most this often, ``on_rows`` gets the rows read so far.
+ON_ROWS_INTERVAL_S = 0.25
+#: Geometries decoded whole for ``on_rows`` stop their previews once one decode takes longer.
+ON_ROWS_MAX_DECODE_S = 0.05
 HOME_SCAN_PIXELS = 50
 HOME_SCAN_LINES = 3
 
@@ -96,6 +100,7 @@ class ScanSession:
         me_long_exposure: int | None = None,  # GL128 and GL845 ME (clamped on GL845)
         me_long_mode: str = "adaptive",  # GL128 ME only; GL845 is always adaptive
         n_passes: int = 1,  # GL128 Multi-Pass only; ignored here
+        on_rows: Callable[[np.ndarray, int], None] | None = None,  # single-pass scans only
     ) -> ScanImage:
         if infrared and not self.model.supports_infrared:
             raise ValueError(f"{self.model.model} does not support infrared")
@@ -181,6 +186,7 @@ class ScanSession:
                     progress=progress,
                     cancel=cancel,
                     auto_exposure=auto_exposure,
+                    on_rows=on_rows,
                 )
             except BaseException:
                 if multi_pass_ok:
@@ -455,6 +461,7 @@ class ScanSession:
         expose_base: bool = True,
         calib_geometry: ScanGeometry | None = None,
         auto_exposure: bool = False,
+        on_rows: Callable[[np.ndarray, int], None] | None = None,
     ) -> np.ndarray:
         calib_geo = calib_geometry or geometry
         calib = None
@@ -501,23 +508,12 @@ class ScanSession:
             progress=progress,
             cancel=cancel,
             image_pass=image_pass,
+            on_raw=None if on_rows is None else self._partial_rows(geometry, calib, on_rows),
         )
 
-        use_host = (
-            calib is not None
-            and self.calibrator is not None
-            and self.calibrator.should_apply_host_calib()
-        )
-        dark = calib.dark if use_host else None
-        white = calib.white if use_host else None
-        if calib is not None and not use_host:
+        dark, white, planar = self._assembly_inputs(calib)
+        if calib is not None and dark is None:
             logger.info("Using ASIC shading; skipping host dark/white stretch")
-        # Prefer the model USB layout (SE film = chunky). ``asic.usb_planar_rgb``
-        # is kept in sync with the model after AFE; Comm-test may override it
-        # after a scored decode.
-        planar = getattr(self.asic, "usb_planar_rgb", None)
-        if planar is None:
-            planar = bool(getattr(self.model, "usb_planar_rgb", False))
         return self.pipeline.assemble(
             raw,
             geometry,
@@ -526,6 +522,97 @@ class ScanSession:
             planar=bool(planar),
             expose_base=expose_base,
         )
+
+    def _assembly_inputs(self, calib) -> tuple[np.ndarray | None, np.ndarray | None, bool]:
+        """Host dark/white (None under ASIC shading) and the USB layout for ``assemble``."""
+        use_host = (
+            calib is not None
+            and self.calibrator is not None
+            and self.calibrator.should_apply_host_calib()
+        )
+        dark = calib.dark if use_host else None
+        white = calib.white if use_host else None
+        # Prefer the model USB layout (SE film = chunky). ``asic.usb_planar_rgb``
+        # is kept in sync with the model after AFE; Comm-test may override it
+        # after a scored decode.
+        planar = getattr(self.asic, "usb_planar_rgb", None)
+        if planar is None:
+            planar = bool(getattr(self.model, "usb_planar_rgb", False))
+        return dark, white, bool(planar)
+
+    def _partial_rows(
+        self,
+        geometry: ScanGeometry,
+        calib,
+        on_rows: Callable[[np.ndarray, int], None],
+    ) -> Callable[[bytearray], None]:
+        """Turn the bytes read so far into ``on_rows(rgb, total_lines)``.
+
+        The rows go through the same pipeline and flat-field as the final image, without
+        the film-base stretch and the USB-end trim (both measure the whole frame).
+
+        Each call decodes only the rows that are new since the last one, plus the rows the
+        colour line shifts and the CCD stagger look ahead, into one preview image: a call
+        costs the same at the end of a pass as at its start, so the scanner's buffer does not
+        fill while it runs. (Decoding the whole buffer each time took 354 ms per call by the
+        end of a 3600 dpi frame, about 2 MB of data at line select 0.) Geometries that
+        average rows (Y oversampling, host downsampling) are decoded whole, and their
+        previews stop once one decode takes longer than ``ON_ROWS_MAX_DECODE_S``. A row that
+        fails to decode is skipped: a preview never fails the scan.
+        """
+        dark, white, planar = self._assembly_inputs(calib)
+        line_bytes = int(geometry.line_bytes)
+        lines = int(geometry.lines)
+        margin = int(geometry.optical_line_count) - lines
+        incremental = (
+            int(geometry.optical_line_count) // max(1, lines) == 1
+            and int(getattr(geometry, "host_downsample", 1) or 1) == 1
+        )
+        frame = int(getattr(geometry, "frame_lines", 0) or 0)
+        total = frame if 0 < frame < lines else lines
+        state: dict = {"done": 0, "preview": None, "off": False}
+
+        def decode(buf: bytearray, start: int, n: int) -> np.ndarray:
+            part = replace(geometry, optical_line_count=n - start, lines=n - start - margin, frame_lines=0)
+            return self.pipeline.assemble(
+                bytes(buf[start * line_bytes : n * line_bytes]),
+                part,
+                dark=dark,
+                white=white,
+                planar=planar,
+                expose_base=False,
+                usb_end_drop=0,
+                quiet=True,
+            )
+
+        def emit(buf: bytearray) -> None:
+            if state["off"]:
+                return
+            n = len(buf) // line_bytes
+            start = int(state["done"]) if incremental else 0
+            # More new rows than look-ahead rows: assemble() reads optical_line_count // lines
+            # as the Y oversampling, and a thinner slice would look oversampled and be averaged.
+            if n - margin - start <= margin:
+                return
+            try:
+                if incremental:
+                    rgb = decode(buf, start, n)
+                    if state["preview"] is None:
+                        state["preview"] = np.empty((total,) + rgb.shape[1:], dtype=rgb.dtype)
+                    end = min(total, start + rgb.shape[0])
+                    state["preview"][start:end] = rgb[: end - start]
+                    state["done"] = end
+                    on_rows(state["preview"][:end], total)
+                else:
+                    started = time.monotonic()
+                    rgb = decode(buf, 0, n)
+                    if time.monotonic() - started > ON_ROWS_MAX_DECODE_S:
+                        state["off"] = True  # the next whole decode would take longer still
+                    on_rows(rgb, total)
+            except Exception:
+                logger.debug("partial rows skipped", exc_info=True)
+
+        return emit
 
     def _prefeed(
         self,
@@ -767,12 +854,14 @@ class ScanSession:
         progress: Callable[[float], None] | None = None,
         cancel: threading.Event | None = None,
         image_pass: bool = False,
+        on_raw: Callable[[bytearray], None] | None = None,
     ) -> bytes:
         """Configure ASIC, run one capture, return raw optical bytes.
 
         ``image_pass`` marks the film pass (not a calibration, pre-feed or
         home capture). The model's image-pass options then apply: AGOHOME
         with a wait for the carriage to return home, and the lamp watchdog.
+        ``on_raw`` gets the bytes read so far, at most every ``ON_ROWS_INTERVAL_S``.
         """
         auto_home = image_pass and bool(getattr(self.model, "scan_auto_home", False))
         self.asic.set_scan_method(method)  # type: ignore[arg-type]
@@ -799,11 +888,14 @@ class ScanSession:
             if hold:
                 self._hold_motor_off()
             self._begin_scan(start_motor=start_motor or hold)
+            # GL128 overrides _acquire without on_raw; pass it only when asked for.
+            rows_kw = {} if on_raw is None else {"on_raw": on_raw}
             raw = self._acquire(
                 geometry,
                 progress=progress,
                 cancel=cancel,
                 wait_feed=start_motor and getattr(self, "_feedl", 0) > 0,
+                **rows_kw,
             )
         except BaseException:
             try:
@@ -1192,6 +1284,7 @@ class ScanSession:
         progress: Callable[[float], None] | None,
         cancel: threading.Event | None,
         wait_feed: bool = True,
+        on_raw: Callable[[bytearray], None] | None = None,
     ) -> bytes:
         if wait_feed:
             self._wait_feed(cancel)
@@ -1201,6 +1294,7 @@ class ScanSession:
         chunk = geometry.line_bytes * BULK_CHUNK_LINES
         buf = bytearray()
         proto = self.asic.protocol
+        next_rows = time.monotonic() + ON_ROWS_INTERVAL_S
 
         while len(buf) < total:
             if cancel is not None and cancel.is_set():
@@ -1213,6 +1307,13 @@ class ScanSession:
             if progress is not None:
                 progress(min(1.0, len(buf) / total))
             logger.debug("acquired %d / %d", len(buf), total)
+            if on_raw is not None and len(buf) < total and time.monotonic() >= next_rows:
+                started = time.monotonic()
+                on_raw(buf)
+                # The rows are decoded again each time: keep that to a fifth of the read loop,
+                # so the scanner's buffer never fills while a preview is drawn.
+                spent = time.monotonic() - started
+                next_rows = time.monotonic() + max(ON_ROWS_INTERVAL_S, 4 * spent)
 
         if progress is not None:
             progress(1.0)

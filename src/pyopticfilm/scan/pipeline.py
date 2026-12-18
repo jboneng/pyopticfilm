@@ -497,11 +497,15 @@ class ImagePipeline:
         planar: bool | None = None,
         expose_base: bool = True,
         usb_end_drop: int | None = None,
+        quiet: bool = False,
     ) -> np.ndarray:
         """Decode USB RGB and apply calib / optional film-base makeup.
 
         ``expose_base=False`` skips scalar peak stretch and border clamp so ME
         short/long planes stay linear (SilverFast-wire scale) for host merge.
+
+        ``quiet=True`` is for previews of a buffer still being read: no summary log, and
+        :attr:`last_usb_end_drop` is left as the last full image set it.
 
         Image width equals the programmed STR/END span minus an ENDPIXEL dummy
         trim (capped at ``geometry.usb_end_drop``). With ``usb_end_drop=None``
@@ -523,7 +527,8 @@ class ImagePipeline:
             drop = count_usb_end_dummy_columns(rgb, max_drop=cap)
         else:
             drop = max(0, min(int(usb_end_drop), cap, max(0, rgb.shape[1] - 8)))
-        self.last_usb_end_drop = drop
+        if not quiet:
+            self.last_usb_end_drop = drop
         if drop > 0:
             rgb = np.ascontiguousarray(rgb[:, : rgb.shape[1] - drop, :])
             logger.info(
@@ -551,6 +556,8 @@ class ImagePipeline:
         if getattr(self.model, "mirror_x", False):
             rgb = np.ascontiguousarray(rgb[:, ::-1, :])
         post_head, _post_tail = _edge_column_means(rgb)
+        if quiet:
+            return rgb
         logger.info(
             "assemble %ddpi str=%d end=%d pixels=%d optical=%d offset=%d "
             "dpiset=%d usb_end_drop=%d area=%s host_calib=%s "

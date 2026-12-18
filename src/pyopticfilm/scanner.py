@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import inspect
 import threading
 from collections.abc import Callable
 from pathlib import Path
@@ -303,6 +304,7 @@ class Scanner:
         me_long_mode: MeLongMode = "adaptive",
         n_passes: int = 1,
         frame: int | None = 0,
+        on_rows: Callable[[Any, int], None] | None = None,
     ) -> ScanImage:
         """Scan one image.
 
@@ -311,6 +313,12 @@ class Scanner:
         that frame's slot. ``frame=None`` scans the whole strip (panorama),
         with ``area`` normalised over the strip. Other models accept only
         ``frame=0``.
+
+        ``on_rows(rgb, total_lines)`` draws a scan while it is read: about four times a
+        second it gets the rows read so far (uint16 RGB, flat-fielded but without the
+        film-base stretch) and the final number of lines. It runs on the scanning thread,
+        for GL845, GL843 and GL842 single-pass scans; other scans ignore it. Meant for
+        previews: the rows are decoded again on each call.
         """
         loader = bool(getattr(self._model, "film_loader", False))
         if not loader and frame != 0:
@@ -360,6 +368,8 @@ class Scanner:
         if on_status is not None:
             on_status("scanning")
         session = create_session(self._asic, self._model, self._calibrator)
+        if on_rows is not None and "on_rows" in inspect.signature(session.run).parameters:
+            run_kwargs["on_rows"] = on_rows
         image = session.run(**run_kwargs)  # type: ignore[arg-type]
         self._last_me_debug = getattr(session, "last_me_debug", None)
         self._last_multi_pass_debug = getattr(session, "last_multi_pass_debug", None)
