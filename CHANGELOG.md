@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [1.4.0] - 2026-12-19
+
 ### Added
 
 - **OpticFilm 135i** (`07b3:1436`, GL128 film loader, colour and infrared in one pass) is hardware-tested and can scan (`scan_ready=True`) ([#166](https://github.com/jboneng/pyopticfilm/issues/166)). `scan()`, `calibrate()`, `home()`, `park()`, `load_holder()` and `eject_holder()` now run on a real 135i without `arm_bringup_motor()`, and Scan Lab no longer needs **Override safety HW gate** for it. Load the holder with `load_holder()` before a scan and pick the frame with `scan(frame=n)`; `frame=None` scans the whole strip. One unit ran load and eject, calibration, frames at 600, 3600 and 7200 dpi, infrared at 600 and 7200 dpi, a 600 dpi whole strip, Multi-Pass, multi-exposure at 600 and 7200 dpi, a 3600 dpi crop, and cancel during the frame feed and during the image pass. Not yet checked: the infrared plane on colour film (every test scan was on silver black-and-white film), an adaptive multi-exposure long pass below the 64000 limit, and 150, 300, 720, 900, 1200 and 1800 dpi. Usage is in the README under "Film loader (OpticFilm 135i)"; the hardware results are in [docs/gl128-model-comparison.md](docs/gl128-model-comparison.md) §11.9.
@@ -48,6 +50,19 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 - **`scripts/migrate_imports.py`**, the one-shot import rewriter from the extraction out of NegPy. It had nothing left to rewrite.
 - **`tools/_tmp_analyze_scanlab_tiffs.py` and `tools/_tmp_tiff_roi_hunt.py`**, leftover one-off analysis scripts that read TIFFs from a fixed local folder.
+
+### Notes for integrators
+
+- **Scan times changed on two models.** On the 8200i, 3600 and 7200 dpi passes take about two and three times as long as before. On the 7600i v2, a 7200 dpi pass at the model exposure takes twice as long. Timeouts and progress estimates tuned to the old speeds need a new look.
+- **New exception paths.** `home()` on the GL845 models can raise `MotorTimeoutError` when a running motor does not stop. A stalled 135i calibration strip raises `CalibrationStripStallError`, a `ScanError`. A cancel during a GL845, GL843 or GL842 calibration now raises `ScanCancelled` from inside the calibration.
+- **Custom calibrators.** `Calibrator.run()` and `ensure_host_calib()` gained an optional `cancel` argument. The session passes it only when the scan has a cancel event, so a calibrator subclass without the argument keeps working for scans without one.
+- **New names exported from `pyopticfilm`:** `MODEL_135`, `Model135` and `CalibrationStripStallError`.
+
+### Contributors
+
+- [@beegus](https://github.com/beegus) for the OpticFilm 7600i v2 work in [#186](https://github.com/jboneng/pyopticfilm/issues/186): the hardware runs with timed reads at every line select, the stagger measurements, and the multi-exposure and auto exposure runs behind the 7200 dpi settings. They also found and fixed the motor phase that kept captures from starting ([#202](https://github.com/jboneng/pyopticfilm/pull/202)), the second scan that fed into the end stop ([#200](https://github.com/jboneng/pyopticfilm/pull/200)), and the two Stop problems ([#203](https://github.com/jboneng/pyopticfilm/pull/203), [#206](https://github.com/jboneng/pyopticfilm/pull/206)), and wrote `on_rows` ([#204](https://github.com/jboneng/pyopticfilm/pull/204)) and `max_saved_age_s` ([#205](https://github.com/jboneng/pyopticfilm/pull/205)).
+- [@wanderinglantern](https://github.com/wanderinglantern) for the OpticFilm 135i hardware testing in [#166](https://github.com/jboneng/pyopticfilm/issues/166): several rounds of the test plan on a 135i, with the logs and USB records that located the calibration stall, the cancel during the frame feed, the saturated 7200 dpi calibration and the multi-exposure metering, and the runs that confirmed each fix. They also wrote the Scan Lab CLI loader flags ([#192](https://github.com/jboneng/pyopticfilm/pull/192)) and found and fixed the reversed red and blue line order ([#193](https://github.com/jboneng/pyopticfilm/pull/193)).
+- [@moritzglb](https://github.com/moritzglb) for testing the OpticFilm 8200i in [#186](https://github.com/jboneng/pyopticfilm/issues/186): confirming the carriage stops and the stagger error at 7200 dpi, and that both are gone with the new settings.
 
 ## [1.3.12] - 2026-12-10
 
