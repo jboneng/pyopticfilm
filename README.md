@@ -59,7 +59,7 @@ Experimental models **enumerate and open**: you can read status, switch the lamp
 - Multi-Pass on GL128 (`n_passes=2`–`9`): repeats of one exposure, aligned and stacked for lower noise
 - Crop with a normalized `area`
 - Automatic dark/white shading calibration
-- Progress and cancel hooks for long scans
+- Progress and cancel hooks for long scans, and the rows read so far for a live preview (`on_rows`, GL845/GL843/GL842)
 - QuickScan / IntelliScan button reads on GL128 models
 - Pass registration (multi-exposure, Multi-Pass, IR to RGB) in pure NumPy; no OpenCV dependency
 - A mock USB device (`Scanner.open_fake`) for development without hardware
@@ -268,6 +268,19 @@ except ScanCancelled:
     print("Cancelled")
 ```
 
+`on_rows` hands over a scan while it is read, for drawing a preview as the carriage moves. About four times a second it gets the rows read so far (uint16 RGB, flat-fielded, without the film-base stretch) and the final number of lines.
+
+```python
+def draw(rgb, total_lines):
+    print(f"{rgb.shape[0]} of {total_lines} lines")
+
+image = scanner.scan(resolution=3600, on_rows=draw)
+```
+
+- It applies to single-pass scans on the GL845, GL843 and GL842 models. Multi-exposure scans and the GL128 models ignore it.
+- The callback runs on the scanning thread between USB reads, so it has to return quickly.
+- The array may be reused between calls: copy it to keep it.
+
 ### Manual exposure
 
 For testing and debugging. All three overrides default to `None`.
@@ -393,6 +406,7 @@ For calibration problems, `uv run python tools/diag_calibration.py` (source chec
 | `progress` | `None` | Callback taking a fraction from 0 to 1 |
 | `cancel` | `None` | `threading.Event` that stops the scan |
 | `on_status` | `None` | Callback taking a status string (`"scanning"`) |
+| `on_rows` | `None` | Callback taking the rows read so far and the final line count (GL845, GL843, GL842 single-pass scans) |
 | `single_pass_exposure`, `me_short_exposure`, `me_long_exposure` | `None` | Manual exposure (see above) |
 | `frame` | `0` | Frame of a loaded holder on film-loader models (135i); `None` scans the whole strip |
 | `geometry` | `None` | A prepared scan geometry (bring-up tooling) |
@@ -405,7 +419,15 @@ Errors derive from `PlustekError`. The ones an application usually handles are `
 
 Each scan calibrates automatically. The first scan of a given resolution and crop in a session measures (about 6 s on the 8200i SE), and later scans of the same window in that session reuse the result.
 
-Calibrations saved by earlier sessions are not reused: lamp and sensor drift between sessions, and every GL128 unit reports the same USB serial, so a swapped scanner cannot be told apart. The file `~/.cache/pyopticfilm/calib_v2.json` is written all the same; pass `calib_cache=` to `Scanner.open()` to put it elsewhere.
+Calibrations saved by earlier sessions are not reused by default: lamp and sensor drift between sessions, and every GL128 unit reports the same USB serial, so a swapped scanner cannot be told apart. The file `~/.cache/pyopticfilm/calib_v2.json` is written all the same; pass `calib_cache=` to `Scanner.open()` to put it elsewhere.
+
+An application that opens one connection per scan can opt in to reusing saved calibrations, with an age limit:
+
+```python
+cache = scanner.calibrator.cache
+cache.reuse_saved = True
+cache.max_saved_age_s = 30 * 60  # None reuses a saved calibration of any age
+```
 
 - Force a new calibration within a session with `scanner.calibrate(force=True)`.
 - `scanner.scan(..., apply_calib=False)` scans without shading.
@@ -463,7 +485,7 @@ Project layout:
 
 ## Changelog
 
-See [CHANGELOG.md](CHANGELOG.md) for release notes. Latest release: [v1.3.12 on GitHub](https://github.com/jboneng/pyopticfilm/releases/tag/v1.3.12).
+See [CHANGELOG.md](CHANGELOG.md) for release notes. Latest release: [v1.4.0 on GitHub](https://github.com/jboneng/pyopticfilm/releases/tag/v1.4.0).
 
 ## License
 
