@@ -36,6 +36,9 @@ class ScanGeometry:
     #: Index into :attr:`stagger_y` for buffer column 0. GL128 leaves set it to
     #: ``pixel_startx`` (the pattern follows the sensor column); 0 elsewhere.
     stagger_phase: int = 0
+    #: Sub-row remainder of ``shift_r/g/b`` (exact minus rounded), interpolated by
+    #: :meth:`ImagePipeline.apply_line_shifts`. Zero unless the model declares it.
+    shift_fraction: tuple[float, float, float] = (0.0, 0.0, 0.0)
     channels: int = 3
     depth: int = 16
     exposure_lperiod: int = 14000
@@ -152,6 +155,18 @@ def _scaled_ld_shift(ld: int, asic_dpi: int, model: FilmModel) -> int:
     if callable(scale_fn):
         return int(scale_fn(ld, asic_dpi))
     return int(ld) * int(asic_dpi) // int(model.motor_base_ydpi)
+
+
+def _ld_shift_fractions(asic_dpi: int, model: FilmModel) -> tuple[float, float, float]:
+    """R/G/B rows lost by rounding the line shifts, for leaves with ``ld_shift_fraction``."""
+    fraction_fn = getattr(model, "ld_shift_fraction", None)
+    if not callable(fraction_fn):
+        return (0.0, 0.0, 0.0)
+    r, g, b = (
+        float(fraction_fn(ld, asic_dpi))
+        for ld in (model.ld_shift_r, model.ld_shift_g, model.ld_shift_b)
+    )
+    return r, g, b
 
 
 def compute_geometry(
@@ -564,6 +579,10 @@ def _geometry_from_mm(
         shift_r=shift_r,
         shift_g=shift_g,
         shift_b=shift_b,
+        # Calibration strips stay on whole rows.
+        shift_fraction=(
+            (0.0, 0.0, 0.0) if disable_buffer_full_move else _ld_shift_fractions(asic_dpi, model)
+        ),
         optical_line_count=optical_line_count,
         line_bytes=line_bytes,
         stagger_y=stagger_y,

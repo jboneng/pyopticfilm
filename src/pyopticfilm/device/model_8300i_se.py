@@ -300,6 +300,15 @@ class Model8300iSE(Gl128Common):
         """Round line-distance shifts (floor left ~0.8 G / ~0.6 B at 1440)."""
         return round(int(ld) * int(asic_dpi) / int(self.motor_base_ydpi))
 
+    def ld_shift_fraction(self, ld: int, asic_dpi: int) -> float:
+        """Rows :meth:`scaled_ld_shift` rounds away; the pipeline interpolates them.
+
+        Non-zero only at 720 (G +0.4, B -0.2) and 1440 (G -0.2, B -0.4). Scans of
+        one silver B&W frame at 720 were R-G -0.44 / B-G -0.53 rows off without it.
+        """
+        exact = int(ld) * int(asic_dpi) / int(self.motor_base_ydpi)
+        return exact - self.scaled_ld_shift(ld, asic_dpi)
+
     def stagger_y_for(self, resolution: int) -> tuple[float, ...]:
         """Host column unstagger; see ``_STAGGER_BY_DPI_8300I``."""
         key = self.asic_dpi_for(resolution)
