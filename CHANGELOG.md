@@ -8,7 +8,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
-- **GL128 infrared plane could end up several pixels off the RGB image** (8200i SE, 8100 V2, 8300i SE) ([#213](https://github.com/jboneng/pyopticfilm/issues/213)). `scan(infrared=True)` aligned the IR pass with the plain luminance estimator, which can lock onto a false peak because colour film is almost transparent in IR. It now uses the RGB↔IR registration, as the GL845 models do. On an 8300i SE at 1800 dpi the old estimator moved an almost aligned IR plane 1.5 px sideways; four scans with the new one at 720, 1800 and 3600 dpi are within 0.35 px. Not run on an 8200i SE or 8100 V2.
+- **GL128 infrared plane could end up several pixels off the RGB image** (8200i SE, 8100 V2, 8300i SE) ([#213](https://github.com/jboneng/pyopticfilm/issues/213)). `scan(infrared=True)` aligned the IR pass by the picture, which colour film barely shows in IR, so the estimate could lock onto a false peak or miss the real offset. The IR plane is now aligned by dust, hairs and scratches, which are dark in both passes (`pyopticfilm.registration.defects`). Without enough of them the RGB↔IR registration is used, as on the GL845 models. On an 8300i SE, two frames scanned with this change at 720 to 3600 dpi are within 0.3 px, and one at 7200 dpi within 0.8 px. Not run on an 8200i SE or 8100 V2.
 
 ## [1.4.0] - 2026-12-19
 
