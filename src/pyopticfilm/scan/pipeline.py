@@ -125,6 +125,9 @@ class ImagePipeline:
         #: Columns dropped from the USB ENDPIXEL side on the last :meth:`assemble`.
         #: Multi-pass callers lock the short-plane value for long/IR assemble.
         self.last_usb_end_drop: int = 0
+        #: Scalar gain for the finished RGB image. ``None`` is the automatic film-base
+        #: makeup, which depends on the picture; a number is applied as it is.
+        self.output_gain: float | None = None
 
     @staticmethod
     def _inset_slice(h: int, w: int, inset: float) -> tuple[slice, slice] | None:
@@ -335,7 +338,7 @@ class ImagePipeline:
         chrome brighter than the framed film skews the positive until the user
         crops. Needed on both paths: host stretch maps the home strip to white,
         and ASIC DVDSET flattens that same chrome to full scale by construction.
-        Interior pixels are unchanged.
+        Interior pixels are unchanged. Skipped with a fixed :attr:`output_gain`.
 
         The ceiling is per channel. One joint percentile leaves the margin above
         the dimmest channel's own film peak, so auto Dmin meters that channel off
@@ -344,6 +347,8 @@ class ImagePipeline:
         """
         if rgb.ndim != 3 or rgb.shape[2] != 3:
             raise ValueError(f"rgb must be HxWx3, got {rgb.shape}")
+        if self.output_gain is not None:
+            return rgb
         h, w, _ = rgb.shape
         region = self._inset_slice(h, w, inset)
         if region is None:
@@ -396,7 +401,13 @@ class ImagePipeline:
         When ``preserve_headroom`` is set (ME deliverable), gain is also capped
         so the high highlight percentile does not exceed ``highlight_ceiling`` —
         avoiding a blunt stretch that undoes IVW highlight recovery.
+
+        With a fixed :attr:`output_gain` that gain is applied instead, whatever
+        the picture holds.
         """
+        if self.output_gain is not None:
+            logger.info("%s fixed output gain=%.3f", source, self.output_gain)
+            return self._scale(rgb, self.output_gain)
         target = int(peak_target)
         if target <= 0:
             return rgb
@@ -425,6 +436,12 @@ class ImagePipeline:
             target,
             " (headroom)" if preserve_headroom else "",
         )
+        return self._scale(rgb, gain)
+
+    @staticmethod
+    def _scale(rgb: np.ndarray, gain: float) -> np.ndarray:
+        """``rgb`` times ``gain``, rounded and clipped to uint16."""
+        h = rgb.shape[0]
         gain_f = np.float32(gain)
         out = np.empty_like(rgb)
         for y0 in range(0, h, _HOST_CALIB_CHUNK_ROWS):

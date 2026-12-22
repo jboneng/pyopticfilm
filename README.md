@@ -281,6 +281,20 @@ image = scanner.scan(resolution=3600, on_rows=draw)
 - The callback runs on the scanning thread between USB reads, so it has to return quickly.
 - The array may be reused between calls: copy it to keep it.
 
+### Fixed output gain
+
+By default `rgb` is stretched until the brightest part of the picture is near white, which suits negatives. The gain therefore depends on the picture, and the same film density gives different values in different scans. For slides, calibration targets and ICC profiles pass a fixed gain instead:
+
+```python
+image = scanner.scan(resolution=3600, mode="color", output_gain=1.35)
+```
+
+- `1.0` is the plain linear data. Raise it until clear film is just below 65535: values above full scale clip. On one 8300i SE that was 1.35.
+- Use one value for the target and for every scan the profile is applied to.
+- One scalar for all three channels. The infrared plane is not touched.
+- **GL845 with auto exposure (7600i v2):** the exposure also follows the picture. Pass `single_pass_exposure` too.
+- **7600i v1:** not supported; its output is never stretched.
+
 ### Manual exposure
 
 For testing and debugging. All three overrides default to `None`.
@@ -401,6 +415,7 @@ For calibration problems, `uv run python tools/diag_calibration.py` (source chec
 | `multi_exposure` | `False` | Short and long pass, merged |
 | `me_long_mode` | `"adaptive"` | `"adaptive"` or `"fixed"` long pass (GL128) |
 | `n_passes` | `1` | Multi-Pass repeats, 1–9 (GL128) |
+| `output_gain` | `None` | Fixed gain for `rgb` instead of the automatic stretch (not on the 7600i v1) |
 | `apply_calib` | `True` | `False` scans without shading correction |
 | `align_passes` | `True` | Register the passes of a multi-pass scan to each other |
 | `progress` | `None` | Callback taking a fraction from 0 to 1 |

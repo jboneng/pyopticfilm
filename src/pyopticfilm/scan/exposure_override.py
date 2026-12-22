@@ -12,7 +12,8 @@ than clamping or wrapping them.
 
 from __future__ import annotations
 
-from numbers import Integral
+import math
+from numbers import Integral, Real
 
 #: Largest value representable in the 24-bit REG_EXPOSURE register.
 MAX_EXPOSURE_REGISTER = 0xFFFFFF
@@ -34,6 +35,17 @@ def validate_n_passes(value: int) -> int:
     if not (1 <= value <= MAX_N_PASSES):
         raise ValueError(f"n_passes must be between 1 and {MAX_N_PASSES}, got {value}")
     return int(value)
+
+
+def validate_output_gain(value: float | None) -> float | None:
+    """Return ``value`` as a ``float`` if it is a valid ``output_gain``, else raise (``None`` is automatic)."""
+    if value is None:
+        return None
+    if not isinstance(value, Real) or isinstance(value, bool):
+        raise TypeError(f"output_gain must be a number or None, got {type(value).__name__}")
+    if not (math.isfinite(value) and value > 0):
+        raise ValueError(f"output_gain must be finite and above 0, got {value}")
+    return float(value)
 
 
 def validate_manual_exposure(value: int | None, *, label: str) -> int | None:
