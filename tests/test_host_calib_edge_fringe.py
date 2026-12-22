@@ -9,6 +9,8 @@ edges pick up a green fringe when channels are vertically offset and
 
 from __future__ import annotations
 
+from dataclasses import replace
+
 import numpy as np
 import pytest
 
@@ -169,6 +171,40 @@ def test_8300i_ld_shift_round_clears_1440_residual():
     # Floor would have left 0.8 / 0.6 — round is strictly closer.
     assert abs(ideal_g - geo.shift_g) < 0.8
     assert abs(ideal_b - geo.shift_b) < 0.6
+
+
+@pytest.mark.parametrize(
+    ("dpi", "fraction"),
+    [(720, (0.0, 0.4, -0.2)), (1440, (0.0, -0.2, -0.4)), (1800, (0.0, 0.0, 0.0))],
+)
+def test_8300i_line_shift_keeps_fraction(dpi: int, fraction: tuple[float, float, float]):
+    geo = compute_geometry(dpi, model=MODEL_8300I_SE, area=None)
+    assert geo.shift_fraction == pytest.approx(fraction)
+
+
+def test_line_shift_fraction_is_8300i_only():
+    for model in (MODEL_8200I_SE, MODEL_8100_V2):
+        geo = compute_geometry(720, model=model, area=None)
+        assert geo.shift_fraction == (0.0, 0.0, 0.0)
+
+
+@pytest.mark.parametrize("dpi", [720, 1440])
+def test_8300i_fractional_line_shift_aligns_channels(dpi: int):
+    """Channels sampled at the exact sensor line distance line up after the shift."""
+    geo = compute_geometry(dpi, model=MODEL_8300I_SE, area=None)
+    rows = np.arange(geo.lines + geo.num_staggered_lines + geo.max_color_shift)
+    base = MODEL_8300I_SE.motor_base_ydpi
+    lds = (MODEL_8300I_SE.ld_shift_r, MODEL_8300I_SE.ld_shift_g, MODEL_8300I_SE.ld_shift_b)
+    planes = [30_000 + 10_000 * np.sin((rows - ld * dpi / base) * 2 * np.pi / 16) for ld in lds]
+    rgb = np.repeat(np.stack(planes, axis=1)[:, None, :], 4, axis=1).round().astype(np.uint16)
+    pipe = ImagePipeline(MODEL_8300I_SE)
+
+    def spread(g) -> int:
+        out = pipe.apply_line_shifts(rgb, g)[4:-4].astype(int)
+        return int(np.ptp(out, axis=2).max())
+
+    assert spread(geo) < 100
+    assert spread(replace(geo, shift_fraction=(0.0, 0.0, 0.0))) > 1_000
 
 
 def test_se_rounds_ld_shift_at_1440():

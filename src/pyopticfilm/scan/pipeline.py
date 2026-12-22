@@ -247,6 +247,10 @@ class ImagePipeline:
         extra ``max_shift`` lines (GL845). Models that size ``LINCNT`` for the
         crop alone — GL128 OpticFilm, which has no travel to spare — lose
         ``max_shift`` lines off the bottom instead.
+
+        ``geometry.shift_fraction`` adds the part of a row lost when the shift was
+        rounded; those channels are sampled with the Keys cubic of
+        :meth:`apply_y_stagger`. The others are whole-row copies.
         """
         shifts = (geometry.shift_r, geometry.shift_g, geometry.shift_b)
         out_h = geometry.lines + geometry.num_staggered_lines
@@ -260,8 +264,13 @@ class ImagePipeline:
             raise ValueError("Optical buffer shorter than required after shift")
         out = np.zeros((out_h, width, 3), dtype=np.uint16)
         for c, shift in enumerate(shifts):
-            out[:, :, c] = rgb[shift : shift + out_h, :, c]
-        logger.debug("applied line shifts r/g/b=%s", shifts)
+            fraction = geometry.shift_fraction[c]
+            if abs(fraction) < 1e-6:
+                out[:, :, c] = rgb[shift : shift + out_h, :, c]
+                continue
+            plane = sample_rows_cubic(rgb[:, :, c], shift + fraction)[:out_h]
+            out[:, :, c] = np.clip(np.rint(plane), 0, 65535).astype(np.uint16)
+        logger.debug("applied line shifts r/g/b=%s fraction=%s", shifts, geometry.shift_fraction)
         return out
 
     def apply_y_stagger(self, rgb: np.ndarray, geometry: ScanGeometry) -> np.ndarray:
