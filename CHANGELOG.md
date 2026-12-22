@@ -8,7 +8,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
-- **OpticFilm 8300i SE colour registration at 720 and 1440 dpi** ([#211](https://github.com/jboneng/pyopticfilm/issues/211)). The sensor line distance is 2.4 / 4.8 rows at 720 dpi and 4.8 / 9.6 at 1440 dpi, and was rounded to whole rows. The remainder is now interpolated. Applied to a saved 720 dpi scan of a silver black-and-white frame, the same correction brought R-G from -0.44 to -0.06 rows and B-G from -0.53 to +0.05. Other resolutions and models are unchanged.
+- **OpticFilm 8300i SE colour registration at 720 and 1440 dpi** ([#211](https://github.com/jboneng/pyopticfilm/issues/211)). The sensor line distance is 2.4 / 4.8 rows at 720 dpi and 4.8 / 9.6 at 1440 dpi, and was rounded to whole rows. The remainder is now interpolated. On an 8300i SE, scans of the same frame at 720 dpi went from R-G -0.41 and B-G -0.52 rows to -0.04 and +0.06. At 1440 dpi the error stays at about 0.1 rows (R-G +0.12 to -0.08, B-G -0.10 to +0.11), which matches the small offset seen at 1800 dpi and above. Other resolutions and models are unchanged.
 
 ## [1.4.0] - 2026-12-19
 
