@@ -519,7 +519,7 @@ class Gl128ScanSession(ScanSession):
     ):
         from pyopticfilm.image import ScanImage
         from pyopticfilm.pass_align import (
-            align_pass_to_reference,
+            align_ir_by_defects_result,
             align_pass_to_reference_banded,
             estimate_me_transform,
             transform_mean_shift,
@@ -900,7 +900,7 @@ class Gl128ScanSession(ScanSession):
             )
         if align_passes and ir_plane is not None:
             warn_if_align_unavailable("IR")
-            ir_plane, align_shift_ir = align_pass_to_reference(rgb_short, ir_plane)
+            ir_plane, align_shift_ir = align_ir_by_defects_result(rgb_short, ir_plane)
             self.last_align_shift_ir = align_shift_ir
             logger.info(
                 "IR pass shift (dx, dy)=(%.3f, %.3f)",
