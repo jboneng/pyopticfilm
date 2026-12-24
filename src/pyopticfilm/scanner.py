@@ -25,7 +25,7 @@ from pyopticfilm.exceptions import AsicError, PlustekError
 from pyopticfilm.image import ScanImage
 from pyopticfilm.logging import get_logger
 from pyopticfilm.scan.calibrate import CalibEntry, Calibrator, default_cache_path
-from pyopticfilm.scan.exposure_override import validate_manual_exposure, validate_n_passes
+from pyopticfilm.scan.exposure_override import validate_manual_exposure, validate_n_passes, validate_output_gain
 from pyopticfilm.scan.me_exposure import validate_me_long_mode
 from pyopticfilm.usb.device import UsbDeviceHandle
 from pyopticfilm.usb.fake import FakeDeviceHandle, mock_transport_for
@@ -303,6 +303,7 @@ class Scanner:
         me_long_exposure: int | None = None,
         me_long_mode: MeLongMode = "adaptive",
         n_passes: int = 1,
+        output_gain: float | None = None,
         frame: int | None = 0,
         on_rows: Callable[[Any, int], None] | None = None,
     ) -> ScanImage:
@@ -313,6 +314,12 @@ class Scanner:
         that frame's slot. ``frame=None`` scans the whole strip (panorama),
         with ``area`` normalised over the strip. Other models accept only
         ``frame=0``.
+
+        ``output_gain`` replaces the automatic film-base stretch of ``rgb`` with a
+        fixed scalar gain, so the same film density gives the same value in every
+        scan (needed for ICC profiles, targets and slides). ``1.0`` is the plain
+        linear data; values above full scale clip. The infrared plane is not
+        touched. Not for the 7600i v1, whose output is never stretched.
 
         ``on_rows(rgb, total_lines)`` draws a scan while it is read: about four times a
         second it gets the rows read so far (uint16 RGB, flat-fielded but without the
@@ -329,6 +336,9 @@ class Scanner:
         validate_manual_exposure(me_long_exposure, label="me_long_exposure")
         validate_me_long_mode(me_long_mode)
         validate_n_passes(n_passes)
+        output_gain = validate_output_gain(output_gain)
+        if output_gain is not None and isinstance(self._model, Model7600iV1):
+            raise NotImplementedError(f"output_gain: not for {self._model.model}, whose output is never stretched")
         if getattr(self._model, "asic", "") == "GL128":
             from pyopticfilm.scan.session_gl128 import check_gl128_multi_pass
 
@@ -368,6 +378,8 @@ class Scanner:
         if on_status is not None:
             on_status("scanning")
         session = create_session(self._asic, self._model, self._calibrator)
+        if output_gain is not None:
+            session.pipeline.output_gain = output_gain
         if on_rows is not None and "on_rows" in inspect.signature(session.run).parameters:
             run_kwargs["on_rows"] = on_rows
         image = session.run(**run_kwargs)  # type: ignore[arg-type]

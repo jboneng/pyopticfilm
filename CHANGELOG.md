@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Added
+
+- **`Scanner.scan(output_gain=...)` applies a fixed gain instead of the automatic film-base stretch.** The stretch brings the brightest part of each picture near white, so the same film density gives different values from one scan to the next and an ICC profile made from a target does not fit other scans. With a number, `rgb` is multiplied by it and nothing else depends on the picture; `1.0` is the plain linear data. The default `None` keeps the stretch, and the infrared plane is not affected. Run on an 8300i SE; the other models share the code but were not run. Not available on the 7600i v1, whose output is never stretched.
+
 ### Fixed
 
 - **OpticFilm 8300i SE colour registration at 720 and 1440 dpi** ([#211](https://github.com/jboneng/pyopticfilm/issues/211)). The sensor line distance is 2.4 / 4.8 rows at 720 dpi and 4.8 / 9.6 at 1440 dpi, and was rounded to whole rows. The remainder is now interpolated. Applied to a saved 720 dpi scan of a silver black-and-white frame, the same correction brought R-G from -0.44 to -0.06 rows and B-G from -0.53 to +0.05. Other resolutions and models are unchanged.
