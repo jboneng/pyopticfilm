@@ -319,7 +319,8 @@ class Scanner:
         fixed scalar gain, so the same film density gives the same value in every
         scan (needed for ICC profiles, targets and slides). ``1.0`` is the plain
         linear data; values above full scale clip. The infrared plane is not
-        touched. Not for the 7600i v1, whose output is never stretched.
+        touched, and an infrared-only scan (``mode="infrared"``) ignores it. Not
+        for the 7600i v1, whose output is never stretched.
 
         ``on_rows(rgb, total_lines)`` draws a scan while it is read: about four times a
         second it gets the rows read so far (uint16 RGB, flat-fielded but without the

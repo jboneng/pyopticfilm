@@ -514,14 +514,22 @@ class ScanSession:
         dark, white, planar = self._assembly_inputs(calib)
         if calib is not None and dark is None:
             logger.info("Using ASIC shading; skipping host dark/white stretch")
-        return self.pipeline.assemble(
-            raw,
-            geometry,
-            dark=dark,
-            white=white,
-            planar=bool(planar),
-            expose_base=expose_base,
-        )
+        # A fixed output gain is for the colour image. An infrared pass keeps its own
+        # makeup and border clamp, as without the option.
+        fixed_gain = self.pipeline.output_gain
+        if method == "infrared":
+            self.pipeline.output_gain = None
+        try:
+            return self.pipeline.assemble(
+                raw,
+                geometry,
+                dark=dark,
+                white=white,
+                planar=bool(planar),
+                expose_base=expose_base,
+            )
+        finally:
+            self.pipeline.output_gain = fixed_gain
 
     def _assembly_inputs(self, calib) -> tuple[np.ndarray | None, np.ndarray | None, bool]:
         """Host dark/white (None under ASIC shading) and the USB layout for ``assemble``."""

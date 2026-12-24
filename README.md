@@ -291,7 +291,7 @@ image = scanner.scan(resolution=3600, mode="color", output_gain=1.35)
 
 - `1.0` is the plain linear data. Raise it until clear film is just below 65535: values above full scale clip. On one 8300i SE that was 1.35.
 - Use one value for the target and for every scan the profile is applied to.
-- One scalar for all three channels. The infrared plane is not touched.
+- One scalar for all three channels. The infrared plane is not touched, and an infrared-only scan (`mode="infrared"`) ignores the option.
 - **GL845 with auto exposure (7600i v2):** the exposure also follows the picture. Pass `single_pass_exposure` too.
 - **7600i v1:** not supported; its output is never stretched.
 
