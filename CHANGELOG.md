@@ -8,7 +8,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
-- **`Scanner.scan(output_gain=...)` applies a fixed gain instead of the automatic film-base stretch.** The stretch brings the brightest part of each picture near white, so the same film density gives different values from one scan to the next and an ICC profile made from a target does not fit other scans. With a number, `rgb` is multiplied by it and nothing else depends on the picture; `1.0` is the plain linear data. The default `None` keeps the stretch, and the infrared plane is not affected. Run on an 8300i SE; the other models share the code but were not run. Not available on the 7600i v1, whose output is never stretched.
+- **`Scanner.scan(output_gain=...)` applies a fixed gain instead of the automatic film-base stretch.** The stretch brings the brightest part of each picture near white, so the same film density gives different values from one scan to the next and an ICC profile made from a target does not fit other scans. With a number, `rgb` is multiplied by it and nothing else depends on the picture; `1.0` is the plain linear data. The default `None` keeps the stretch. The infrared plane is not affected, and an infrared-only scan (`mode="infrared"`) ignores the option. Run on an 8300i SE; the other models share the code but were not run. Not available on the 7600i v1, whose output is never stretched.
 
 ### Fixed
 

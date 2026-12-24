@@ -7,6 +7,7 @@ import numpy as np
 import pytest
 
 from pyopticfilm.device.model_7600i_v1 import MODEL_7600I_V1
+from pyopticfilm.device.model_8200i import MODEL_8200I
 from pyopticfilm.device.model_8300i_se import MODEL_8300I_SE
 from pyopticfilm.device.select import MODEL_7600I_V2
 from pyopticfilm.scan.exposure_override import validate_output_gain
@@ -83,6 +84,35 @@ def test_scan_scales_the_linear_image_and_leaves_infrared_alone(tmp_path, model,
     assert np.array_equal(half.rgb, np.rint(linear.rgb * np.float32(0.5)).astype(np.uint16))
     if kwargs.get("infrared"):
         assert np.array_equal(half.ir, linear.ir)
+
+
+@pytest.mark.parametrize(
+    ("model", "kwargs", "rgb_follows_gain"),
+    [
+        # align_passes=False: the registration reads the colour image, which the gain changes.
+        (MODEL_7600I_V2, {"infrared": True, "align_passes": False, "single_pass_exposure": 14000}, True),
+        (MODEL_8200I, {"infrared": True, "align_passes": False}, True),
+        (MODEL_7600I_V2, {"mode": "infrared"}, False),
+        (MODEL_8200I, {"mode": "infrared"}, False),
+    ],
+    ids=["7600i-v2-ir", "8200i-ir", "7600i-v2-ir-only", "8200i-ir-only"],
+)
+def test_an_infrared_pass_keeps_its_own_makeup(tmp_path, model, kwargs, rgb_follows_gain):
+    """On GL845 the infrared pass is stretched on its own; a fixed gain must not replace that."""
+
+    def scan(output_gain):
+        scanner = Scanner.open_fake(model, MockScannerTransport(), calib_cache=tmp_path / "calib.json")
+        return scanner.scan(resolution=900, area=(0.3, 0.3, 0.4, 0.4), apply_calib=False,
+                            output_gain=output_gain, **kwargs)
+
+    auto, linear, half = scan(None), scan(1.0), scan(0.5)
+    assert auto.ir.max() > 0
+    assert np.array_equal(linear.ir, auto.ir)
+    assert np.array_equal(half.ir, auto.ir)
+    if rgb_follows_gain:
+        assert np.array_equal(half.rgb, np.rint(linear.rgb * np.float32(0.5)).astype(np.uint16))
+    else:  # an infrared-only scan has no colour image for the gain to apply to
+        assert np.array_equal(half.rgb, auto.rgb)
 
 
 def test_the_gain_lasts_for_one_scan(tmp_path):
