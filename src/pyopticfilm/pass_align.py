@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import numpy as np
 
+from pyopticfilm.registration.defects import estimate_defect_shift
 from pyopticfilm.registration.engine import (
     apply_transform,
     estimate_banded,
@@ -283,3 +284,14 @@ def align_ir_to_rgb_result(rgb: np.ndarray, ir: np.ndarray) -> tuple[np.ndarray,
         # Fall back to plain luminance translation (historical path).
         return align_pass_to_reference(rgb, ir)
     return apply_transform(ir, result.transform, method="linear"), result.shift
+
+
+def align_ir_by_defects_result(rgb: np.ndarray, ir: np.ndarray) -> tuple[np.ndarray, Shift2D]:
+    """Align IR onto RGB by dust, hairs and scratches; return the plane and the shift used.
+
+    Without enough common defects this is :func:`align_ir_to_rgb_result`.
+    """
+    found = estimate_defect_shift(rgb, ir)
+    if found is None:
+        return align_ir_to_rgb_result(rgb, ir)
+    return _warp_shift(ir, found.dx, found.dy), (found.dx, found.dy)

@@ -201,9 +201,9 @@ def test_uncalibrated_ir_scan_does_not_flatten_with_an_earlier_profile(monkeypat
     assert session.asic.last_ir_host_white is None
 
 
-def test_infrared_pass_is_aligned_with_the_cross_modal_estimator(monkeypatch):
-    """Dye film is almost transparent in IR, so the plain luminance estimator can
-    lock onto a false peak. The IR pass has to use the RGB↔IR registration."""
+def test_infrared_pass_is_aligned_by_film_defects(monkeypatch):
+    """Dye film is almost transparent in IR, so picture-based estimators can lock
+    onto a false peak. The IR pass has to be aligned by dust and scratches."""
     from pyopticfilm import pass_align
 
     session, _usb = _mock_gl128_session_armed()
@@ -213,7 +213,7 @@ def test_infrared_pass_is_aligned_with_the_cross_modal_estimator(monkeypatch):
         seen.append((rgb.shape, ir.shape))
         return ir, (0.25, -0.5)
 
-    monkeypatch.setattr(pass_align, "align_ir_to_rgb_result", spy)
+    monkeypatch.setattr(pass_align, "align_ir_by_defects_result", spy)
     image = session.run(resolution=1800, area=_TINY, apply_calib=False, infrared=True)
 
     assert image.ir is not None
