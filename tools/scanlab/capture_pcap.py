@@ -358,17 +358,23 @@ def pick_image_preamble(
     return max(pool, key=lambda p: p.bulk_size)
 
 
-def _keep_bulk_in_payload(payload_len: int, current_len: int) -> bool:
-    """Keep image URBs; keep 512-byte INs only when they complete an RGB16 pixel.
+def _keep_bulk_in_payload(payload_len: int, current_len: int, *, native_dpi: bool = True) -> bool:
+    """Whether a bulk-IN payload after an image preamble is image data.
 
-    At 1800/3600 the short packets finish a 6-byte pixel (include them). At
-    7200 each image URB is already aligned and the 512-byte INs are status
-    on the same endpoint — including them shifts RGB by 2 bytes per line.
+    For a pass that does not add up to its announced size (see
+    :func:`_carve_announced_exactly`), such as a capture cut short.
+
+    Below 7200 dpi every payload is image data: a read comes back as one large
+    packet and one of up to 512 bytes. Dropping the short ones tears every line.
+
+    At 7200 on the 8200i SE each image URB is one whole RGB16 line and the
+    512-byte INs are status on the same endpoint: including them shifts RGB by
+    2 bytes per line. There a short packet is kept only when it completes a pixel.
     """
-    if payload_len > _STATUS_IN_MAX:
-        return True
     if payload_len < 1:
         return False
+    if not native_dpi or payload_len > _STATUS_IN_MAX:
+        return True
     return (current_len + payload_len) % _RGB16_PIXEL_BYTES == 0
 
 
@@ -430,10 +436,39 @@ def _carve_native_dpi_lines(
     return bytes(out)
 
 
+def _carve_announced_exactly(
+    analysis: CaptureAnalysis, preamble: BufferPreamble
+) -> bytes | None:
+    """Every bulk-IN payload up to the next preamble, when they add up to the announced size.
+
+    Then each of them is image data, the short ones included, whatever the model
+    and resolution.
+    """
+    need = int(preamble.bulk_size)
+    end = min(
+        (p.packet_index for p in analysis.buffer_preambles if p.packet_index > preamble.packet_index),
+        default=len(analysis.packets),
+    )
+    out = bytearray()
+    for pkt in analysis.packets[preamble.packet_index + 1 : end]:
+        if pkt.transfer != USBPCAP_TRANSFER_BULK:
+            continue
+        if not (pkt.endpoint & 0x80) or not pkt.data:
+            continue
+        out.extend(pkt.data)
+        if len(out) > need:
+            return None
+    return bytes(out) if len(out) == need else None
+
+
 def carve_bulk_after_preamble(
     analysis: CaptureAnalysis, preamble: BufferPreamble
 ) -> bytes | None:
     """Concatenate bulk-IN payloads after one buffer preamble."""
+    if int(preamble.bulk_size) >= 64:
+        exact = _carve_announced_exactly(analysis, preamble)
+        if exact is not None:
+            return exact
     regs = registers_before_packet(analysis, preamble.packet_index, asic="GL128")
     snap = optical_snapshot(regs, asic="GL128")
     dpi = int(snap["dpiset"] or 0) * 6
@@ -460,7 +495,7 @@ def carve_bulk_after_preamble(
             continue
         if not (pkt.endpoint & 0x80) or not pkt.data:
             continue
-        if not _keep_bulk_in_payload(len(pkt.data), len(out)):
+        if not _keep_bulk_in_payload(len(pkt.data), len(out), native_dpi=dpi >= _GL128_NATIVE_DPI):
             continue
         piece = pkt.data
         room = need - len(out)
@@ -1016,9 +1051,13 @@ def geometry_for_capture_decode(
     if asic_u in {"GL128", "GL124"} and strp is not None and endp is not None and endp > strp:
         factor = max(1, _GL128_NATIVE_DPI // max(1, use_dpi))
         span_w = (int(endp) - int(strp)) // factor
-        # Authoritative width from declared bulk size when it divides cleanly.
+        # The STR/END span is the width when whole lines of it fill the buffer.
+        # LINCNT counts two units per USB row on some models and one on others
+        # (8300i SE), so a width from the buffer size and LINCNT comes second.
         width = span_w if span_w >= 1 else int(geo.pixels)
-        if lincnt and bulk and int(lincnt) > 0 and len(bulk) % (int(lincnt) * 3) == 0:
+        if span_w >= 1 and bulk and len(bulk) % (span_w * 6) == 0:
+            pass
+        elif lincnt and bulk and int(lincnt) > 0 and len(bulk) % (int(lincnt) * 3) == 0:
             width = len(bulk) // (int(lincnt) * 3)
         elif bulk:
             # Nearby width search: pick stride that divides the buffer and is
