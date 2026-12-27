@@ -30,6 +30,10 @@ _HOLDER_FRACTION = 0.4
 #: Below this the two passes have no defects in common. On 8300i SE scans matching
 #: planes score 0.15 to 0.60, and planes that do not belong together under 0.05.
 _MIN_SCORE = 0.10
+#: Half-width in pixels of the window for the sub-pixel peak. A speck can be two to
+#: three times wider in IR than in RGB, and the peak is then wider than a few pixels.
+#: A window that cuts the peak off pulls the result towards the whole-pixel maximum.
+_PEAK_RADIUS = 8
 #: Wider frames are reduced by 2 first (7200 dpi).
 _MAX_WIDTH = 6000
 
@@ -57,9 +61,9 @@ def _defect_map(tile: np.ndarray, band: np.ndarray, valid: np.ndarray) -> np.nda
 
 def _centre(window: np.ndarray, py: int, px: int) -> tuple[float, float]:
     """Centroid of the upper half of the peak. The IR image is softer and its scale
-    differs slightly, so the peak can be a few pixels wide with an uneven top."""
-    y0, x0 = max(py - 3, 0), max(px - 3, 0)
-    patch = window[y0 : py + 4, x0 : px + 4]
+    differs slightly, so the peak can be several pixels wide with an uneven top."""
+    y0, x0 = max(py - _PEAK_RADIUS, 0), max(px - _PEAK_RADIUS, 0)
+    patch = window[y0 : py + _PEAK_RADIUS + 1, x0 : px + _PEAK_RADIUS + 1]
     weight = np.maximum(patch - 0.5 * float(window[py, px]), 0.0)
     yy, xx = np.mgrid[y0 : y0 + patch.shape[0], x0 : x0 + patch.shape[1]]
     total = float(weight.sum())
@@ -113,15 +117,20 @@ def estimate_defect_shift(rgb: np.ndarray, ir: np.ndarray, *, max_shift: int = 1
 
     reach = max(4, max_shift // scale)
     corr = np.fft.irfft2(cross, (_TILE, _TILE)) / np.sqrt(energy_ref * energy_mov)
-    window = np.roll(corr, (reach, reach), axis=(0, 1))[: 2 * reach + 1, : 2 * reach + 1]
-    py, px = (int(v) for v in np.unravel_index(int(window.argmax()), window.shape))
+    # The peak is searched within ``reach``; the margin keeps the sub-pixel window whole
+    # for a peak near the limit.
+    pad = reach + _PEAK_RADIUS
+    window = np.roll(corr, (pad, pad), axis=(0, 1))[: 2 * pad + 1, : 2 * pad + 1]
+    search = window[_PEAK_RADIUS:-_PEAK_RADIUS, _PEAK_RADIUS:-_PEAK_RADIUS]
+    py, px = (int(v) for v in np.unravel_index(int(search.argmax()), search.shape))
     if not (0 < py < 2 * reach and 0 < px < 2 * reach):
         return None
+    py, px = py + _PEAK_RADIUS, px + _PEAK_RADIUS
     peak = float(window[py, px])
     if peak < _MIN_SCORE:
         return None
     cy, cx = _centre(window, py, px)
-    dx, dy = cx - reach, cy - reach
+    dx, dy = cx - pad, cy - pad
     return DefectShift(dx * scale, dy * scale, peak)
 
 
