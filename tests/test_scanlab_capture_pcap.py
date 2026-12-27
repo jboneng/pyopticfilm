@@ -9,6 +9,7 @@ from pathlib import Path
 import numpy as np
 
 from pyopticfilm.device.model_7400 import MODEL_7400
+from pyopticfilm.device.model_8200i import MODEL_8200I
 from pyopticfilm.device.model_8300i_se import MODEL_8300I_SE
 from pyopticfilm.usb.protocol import (
     REQUEST_BUFFER,
@@ -155,6 +156,9 @@ def test_analyze_usbpcap_registers_and_bulk(tmp_path: Path):
 def test_capture_pass_classification():
     assert is_ir_capture_pass({0x03: 0x20, 0x37: 0xc0})
     assert not is_ir_capture_pass({0x03: 0x30, 0x37: 0xc0})
+    # 8200i colour pass at 900 dpi: lamp on, and 0x37 happens to have bit 2 set.
+    assert not is_ir_capture_pass({0x03: 0x3F, 0x37: 0xA7})
+    assert is_ir_capture_pass({0x37: 0x04})
     preview_regs = {0x03: 0x30, 0x2C: 0x00, 0x2D: 0xC8, 0x25: 0, 0x26: 0x12, 0x27: 0xE4}
     assert (
         classify_capture_pass_kind(preview_regs, capture_has_ir=False, asic="GL128")
@@ -300,3 +304,26 @@ def test_width_comes_from_the_pixel_span_when_lincnt_counts_rows():
     )
     geo = geometry_for_capture_decode(MODEL_8300I_SE, analysis, preamble=preamble, bulk=stream)
     assert (geo.pixels, geo.lines, geo.line_bytes) == (width, rows, width * 6)
+
+
+def test_gl845_capture_with_the_24_bit_pixel_window_is_whole_rgb16_lines():
+    """The 8200i and 8100 are driven with the same pixel window as the GL128 models:
+    the image is whole lines of that width, two to an output line."""
+    width, rows = 100, 64
+    sizes = [2048, 512] * 15
+    analysis, preamble, stream = _gl128_capture(
+        sizes, announced=sum(sizes), dpiset=300, strpixel=198, endpixel=198 + width * 4, lincnt=rows * 2
+    )
+    geo = geometry_for_capture_decode(MODEL_8200I, analysis, preamble=preamble, bulk=stream)
+    assert (geo.pixels, geo.line_bytes, geo.optical_line_count, geo.lines) == (width, width * 6, rows, rows // 2)
+
+
+def test_capture_at_a_resolution_the_model_does_not_list_still_decodes():
+    """The vendor software scans the 8200i at 1200 dpi, which is not in its table."""
+    assert 1200 not in MODEL_8200I.resolutions_dpi
+    width, rows = 100, 60
+    analysis, preamble, stream = _gl128_capture(
+        [width * 6 * rows], announced=width * 6 * rows, dpiset=200, strpixel=198, endpixel=198 + width * 6, lincnt=rows * 2
+    )
+    geo = geometry_for_capture_decode(MODEL_8200I, analysis, preamble=preamble, bulk=stream)
+    assert (geo.resolution, geo.pixels, geo.optical_line_count, geo.lines) == (1200, width, rows, rows // 2)

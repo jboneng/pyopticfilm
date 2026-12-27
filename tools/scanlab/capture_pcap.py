@@ -215,10 +215,16 @@ _MIN_DECODE_PREAMBLE_BYTES = 1_000_000
 
 
 def is_ir_capture_pass(regs: dict[int, int]) -> bool:
-    """True when the white lamp is off or the IR LED enable bit is set."""
+    """True when the white lamp is off for the pass.
+
+    Register 0x37 bit 2 is the IR LED enable on GL128, but on the GL845 models
+    (8200i, 8100) that register changes with the resolution and the bit is set
+    in some colour passes. It is only asked when the lamp register was never
+    written.
+    """
     r03 = regs.get(0x03)
-    if r03 is not None and (r03 & 0x10) == 0:
-        return True
+    if r03 is not None:
+        return (r03 & 0x10) == 0
     r37 = regs.get(0x37)
     return r37 is not None and (r37 & 0x04) != 0
 
@@ -1026,14 +1032,23 @@ def geometry_for_capture_decode(
     # Capture DPISET wins over the Lab PPI spinner — wrong DPI shears the image
     # (width = span / (7200/dpi)).
     use_dpi = int(inferred_dpi or dpi or min(model.resolutions_dpi))
-    if area is None:
-        if model_is_scan_ready(model):
-            geo = compute_geometry(use_dpi, model=model, area=None)
-        else:
-            area = nonse_safe_area(model)
-            geo = compute_geometry(use_dpi, model=model, area=area)
-    else:
-        geo = compute_geometry(use_dpi, model=model, area=area)
+    # The vendor software also scans at resolutions the model table does not list
+    # (1200, 2400). The buffer layout below comes from the capture's registers, so
+    # the nearest listed resolution only supplies the remaining fields.
+    listed = [int(r) for r in model.resolutions_dpi]
+    base_dpi = use_dpi if use_dpi in listed else min(listed, key=lambda r: (abs(r - use_dpi), -r))
+    if area is None and not model_is_scan_ready(model):
+        area = nonse_safe_area(model)
+    geo = compute_geometry(base_dpi, model=model, area=area)
+    if base_dpi != use_dpi:
+        scale = use_dpi / base_dpi
+        geo = replace(
+            geo,
+            shift_r=round(geo.shift_r * scale),
+            shift_g=round(geo.shift_g * scale),
+            shift_b=round(geo.shift_b * scale),
+            shift_fraction=(0.0, 0.0, 0.0),
+        )
 
     # Ensure image_bulk / preamble are resolved before sizing.
     if bulk is None:
@@ -1047,8 +1062,20 @@ def geometry_for_capture_decode(
     endp = snap["endpixel"]
     lincnt = snap["lincnt"]
 
-    # --- GL128: host sizes as LINCNT×width×3, wire is 16-bit chunky ---
-    if asic_u in {"GL128", "GL124"} and strp is not None and endp is not None and endp > strp:
+    # GL845 models driven with the 24-bit pixel window (8200i, 8100) deliver the same
+    # layout as GL128: whole RGB16 lines of the window's width fill the buffer.
+    windowed = asic_u in {"GL128", "GL124"}
+    if not windowed and bulk and strp is not None and endp is not None and endp > strp:
+        span_px = (int(endp) - int(strp)) // max(1, _GL128_NATIVE_DPI // max(1, use_dpi))
+        windowed = (
+            pre is not None
+            and pre.w_index == _IMAGE_BUFFER_WINDEX
+            and span_px >= 1
+            and len(bulk) % (span_px * 6) == 0
+        )
+
+    # --- Windowed: host sizes as LINCNT×width×3, wire is 16-bit chunky ---
+    if windowed and strp is not None and endp is not None and endp > strp:
         factor = max(1, _GL128_NATIVE_DPI // max(1, use_dpi))
         span_w = (int(endp) - int(strp)) // factor
         # The STR/END span is the width when whole lines of it fill the buffer.
