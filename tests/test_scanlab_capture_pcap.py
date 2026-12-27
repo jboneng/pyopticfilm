@@ -9,6 +9,7 @@ from pathlib import Path
 import numpy as np
 
 from pyopticfilm.device.model_7400 import MODEL_7400
+from pyopticfilm.device.model_8200i import MODEL_8200I
 from pyopticfilm.device.model_8300i_se import MODEL_8300I_SE
 from pyopticfilm.usb.protocol import (
     REQUEST_BUFFER,
@@ -22,13 +23,18 @@ from tools.scanlab.capture_pcap import (
     USBPCAP_INFO_PDO_TO_FDO,
     USBPCAP_TRANSFER_BULK,
     USBPCAP_TRANSFER_CONTROL,
+    BufferPreamble,
+    CaptureAnalysis,
+    UsbPcapPacket,
     _keep_bulk_in_payload,
     analyze_usbpcap,
     build_usbpcap_packet,
+    carve_bulk_after_preamble,
     classify_capture_pass_kind,
     classify_capture_pass_label,
     decode_capture_bulk,
     format_capture_usb_log_lines,
+    geometry_for_capture_decode,
     is_ir_capture_pass,
     is_me_long_pass,
     motor_register_diff,
@@ -150,6 +156,9 @@ def test_analyze_usbpcap_registers_and_bulk(tmp_path: Path):
 def test_capture_pass_classification():
     assert is_ir_capture_pass({0x03: 0x20, 0x37: 0xc0})
     assert not is_ir_capture_pass({0x03: 0x30, 0x37: 0xc0})
+    # 8200i colour pass at 900 dpi: lamp on, and 0x37 happens to have bit 2 set.
+    assert not is_ir_capture_pass({0x03: 0x3F, 0x37: 0xA7})
+    assert is_ir_capture_pass({0x37: 0x04})
     preview_regs = {0x03: 0x30, 0x2C: 0x00, 0x2D: 0xC8, 0x25: 0, 0x26: 0x12, 0x27: 0xE4}
     assert (
         classify_capture_pass_kind(preview_regs, capture_has_ir=False, asic="GL128")
@@ -230,3 +239,131 @@ def test_keep_bulk_in_payload_skips_unaligned_status():
     assert _keep_bulk_in_payload(30208, 0) is True
     assert (30208 + 512) % 6 == 0
     assert _keep_bulk_in_payload(512, 30208 % 6) is True
+    # Below 7200 the short packets are image data wherever they fall in a pixel.
+    assert _keep_bulk_in_payload(512, 29184 % 6, native_dpi=False) is True
+    assert _keep_bulk_in_payload(0, 0, native_dpi=False) is False
+
+
+def _gl128_capture(
+    payload_sizes: list[int],
+    *,
+    announced: int,
+    dpiset: int,
+    strpixel: int,
+    endpixel: int,
+    lincnt: int,
+    stored: int | None = None,
+) -> tuple[CaptureAnalysis, BufferPreamble, bytes]:
+    """One image pass: a preamble, then bulk INs of the given sizes with counting bytes.
+
+    With ``stored`` the file keeps only that many bytes of each packet.
+    """
+    regs = {
+        0x2C: dpiset >> 8,
+        0x2D: dpiset & 0xFF,
+        **{0x82 + i: (strpixel >> (16 - 8 * i)) & 0xFF for i in range(3)},
+        **{0x85 + i: (endpixel >> (16 - 8 * i)) & 0xFF for i in range(3)},
+        **{0x25 + i: (lincnt >> (16 - 8 * i)) & 0xFF for i in range(3)},
+    }
+    stream = bytes(i % 251 for i in range(sum(payload_sizes)))
+    packets = [UsbPcapPacket(USBPCAP_TRANSFER_CONTROL, 0x00, 0, 0, 0, b"")]
+    offset = 0
+    for size in payload_sizes:
+        kept = size if stored is None else min(size, stored)
+        packets.append(
+            UsbPcapPacket(
+                USBPCAP_TRANSFER_BULK,
+                0x81,
+                USBPCAP_INFO_PDO_TO_FDO,
+                0,
+                0,
+                stream[offset : offset + kept],
+                wire_len=size,
+            )
+        )
+        offset += size
+    preamble = BufferPreamble(packet_index=0, w_index=8, bulk_addr=0, bulk_size=announced)
+    analysis = CaptureAnalysis(path=Path("synthetic.pcapng"), packets=packets, registers=regs)
+    analysis.buffer_preambles.append(preamble)
+    return analysis, preamble, stream
+
+
+def test_short_packets_are_image_data_when_the_pass_adds_up():
+    """A read comes back as one large packet and one of 512 bytes. Neither size is a
+    whole number of pixels, and every byte belongs to the image."""
+    width, rows = 100, 64  # 600 bytes a row
+    sizes = [2048, 512] * 15
+    assert sum(sizes) == width * 6 * rows
+    assert (2048 + 512) % 6 != 0
+    analysis, preamble, stream = _gl128_capture(
+        sizes, announced=sum(sizes), dpiset=300, strpixel=0, endpixel=width * 4, lincnt=rows * 2
+    )
+    assert carve_bulk_after_preamble(analysis, preamble) == stream
+
+
+def test_short_packets_stay_status_when_the_pass_does_not_add_up():
+    """7200 dpi on the 8200i SE: one whole line per packet, announced by another formula,
+    with 512-byte status packets in between."""
+    line = 600
+    sizes = [line, 512] * 16
+    analysis, preamble, stream = _gl128_capture(
+        sizes, announced=4 * 16 * line, dpiset=1200, strpixel=0, endpixel=90, lincnt=4 * 16
+    )
+    carved = carve_bulk_after_preamble(analysis, preamble)
+    assert carved == b"".join(stream[i * (line + 512) : i * (line + 512) + line] for i in range(16))
+
+
+def test_width_comes_from_the_pixel_span_when_lincnt_counts_rows():
+    """On the 8300i SE LINCNT is the number of rows on the wire. A width worked out
+    from the buffer size and LINCNT came out doubled, with half the rows."""
+    width, rows = 100, 64
+    sizes = [width * 6 * rows]
+    analysis, preamble, stream = _gl128_capture(
+        sizes, announced=sizes[0], dpiset=300, strpixel=40, endpixel=40 + width * 4, lincnt=rows
+    )
+    geo = geometry_for_capture_decode(MODEL_8300I_SE, analysis, preamble=preamble, bulk=stream)
+    assert (geo.pixels, geo.lines, geo.line_bytes) == (width, rows, width * 6)
+
+
+def test_gl845_capture_is_whole_rgb16_lines_of_the_pixel_window():
+    """On the 8200i and 8100 the image is whole lines of the pixel window's width, two
+    to an output line, as on the GL128 models."""
+    width, rows = 100, 64
+    sizes = [2048, 512] * 15
+    analysis, preamble, stream = _gl128_capture(
+        sizes, announced=sum(sizes), dpiset=300, strpixel=198, endpixel=198 + width * 4, lincnt=rows * 2
+    )
+    geo = geometry_for_capture_decode(MODEL_8200I, analysis, preamble=preamble, bulk=stream)
+    assert (geo.pixels, geo.line_bytes, geo.optical_line_count, geo.lines) == (width, width * 6, rows, rows // 2)
+
+
+def test_capture_at_a_resolution_the_model_does_not_list_still_decodes():
+    """The vendor software scans the 8200i at 1200 dpi, which is not in its table."""
+    assert 1200 not in MODEL_8200I.resolutions_dpi
+    width, rows = 100, 60
+    analysis, preamble, stream = _gl128_capture(
+        [width * 6 * rows], announced=width * 6 * rows, dpiset=200, strpixel=198, endpixel=198 + width * 6, lincnt=rows * 2
+    )
+    geo = geometry_for_capture_decode(MODEL_8200I, analysis, preamble=preamble, bulk=stream)
+    assert (geo.resolution, geo.pixels, geo.optical_line_count, geo.lines) == (1200, width, rows, rows // 2)
+
+
+def test_capture_that_cut_its_packets_gives_the_first_row_of_each_line():
+    """7200 dpi: a read is longer than the capture stores. The first of the two rows
+    of an output line is whole in the file, starting in the short packet before."""
+    line_bytes, lines = 768, 6
+    sizes = [512, 1024] * lines
+    assert sum(sizes) == 2 * line_bytes * lines
+    analysis, preamble, stream = _gl128_capture(
+        sizes,
+        announced=sum(sizes),
+        dpiset=1200,
+        strpixel=40,
+        endpixel=40 + line_bytes // 6,
+        lincnt=4 * lines,
+        stored=800,
+    )
+    carved = carve_bulk_after_preamble(analysis, preamble)
+    assert carved == b"".join(stream[i * 2 * line_bytes :][:line_bytes] for i in range(lines))
+    geo = geometry_for_capture_decode(MODEL_8200I, analysis, preamble=preamble, bulk=carved)
+    assert (geo.pixels, geo.optical_line_count, geo.lines) == (line_bytes // 6, lines, lines)

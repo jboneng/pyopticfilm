@@ -77,6 +77,9 @@ class UsbPcapPacket:
     function: int
     data: bytes
     control_stage: int | None = None
+    #: Length of the transfer on the wire. Larger than ``len(data)`` when the
+    #: capture stored only the start of the packet; 0 when not known.
+    wire_len: int = 0
 
 
 @dataclass(frozen=True)
@@ -215,10 +218,16 @@ _MIN_DECODE_PREAMBLE_BYTES = 1_000_000
 
 
 def is_ir_capture_pass(regs: dict[int, int]) -> bool:
-    """True when the white lamp is off or the IR LED enable bit is set."""
+    """True when the white lamp is off for the pass.
+
+    Register 0x37 bit 2 is the IR LED enable on GL128, but on the GL845 models
+    (8200i, 8100) that register changes with the resolution and the bit is set
+    in some colour passes. It is only asked when the lamp register was never
+    written.
+    """
     r03 = regs.get(0x03)
-    if r03 is not None and (r03 & 0x10) == 0:
-        return True
+    if r03 is not None:
+        return (r03 & 0x10) == 0
     r37 = regs.get(0x37)
     return r37 is not None and (r37 & 0x04) != 0
 
@@ -358,17 +367,23 @@ def pick_image_preamble(
     return max(pool, key=lambda p: p.bulk_size)
 
 
-def _keep_bulk_in_payload(payload_len: int, current_len: int) -> bool:
-    """Keep image URBs; keep 512-byte INs only when they complete an RGB16 pixel.
+def _keep_bulk_in_payload(payload_len: int, current_len: int, *, native_dpi: bool = True) -> bool:
+    """Whether a bulk-IN payload after an image preamble is image data.
 
-    At 1800/3600 the short packets finish a 6-byte pixel (include them). At
-    7200 each image URB is already aligned and the 512-byte INs are status
-    on the same endpoint — including them shifts RGB by 2 bytes per line.
+    For a pass that does not add up to its announced size (see
+    :func:`_carve_announced_exactly`), such as a capture cut short.
+
+    Below 7200 dpi every payload is image data: a read comes back as one large
+    packet and one of up to 512 bytes. Dropping the short ones tears every line.
+
+    At 7200 on the 8200i SE each image URB is one whole RGB16 line and the
+    512-byte INs are status on the same endpoint: including them shifts RGB by
+    2 bytes per line. There a short packet is kept only when it completes a pixel.
     """
-    if payload_len > _STATUS_IN_MAX:
-        return True
     if payload_len < 1:
         return False
+    if not native_dpi or payload_len > _STATUS_IN_MAX:
+        return True
     return (current_len + payload_len) % _RGB16_PIXEL_BYTES == 0
 
 
@@ -430,14 +445,136 @@ def _carve_native_dpi_lines(
     return bytes(out)
 
 
-def carve_bulk_after_preamble(
+def _carve_announced_exactly(
     analysis: CaptureAnalysis, preamble: BufferPreamble
 ) -> bytes | None:
-    """Concatenate bulk-IN payloads after one buffer preamble."""
+    """Every bulk-IN payload up to the next preamble, when they add up to the announced size.
+
+    Then each of them is image data, the short ones included, whatever the model
+    and resolution.
+    """
+    need = int(preamble.bulk_size)
+    end = min(
+        (p.packet_index for p in analysis.buffer_preambles if p.packet_index > preamble.packet_index),
+        default=len(analysis.packets),
+    )
+    out = bytearray()
+    for pkt in analysis.packets[preamble.packet_index + 1 : end]:
+        if pkt.transfer != USBPCAP_TRANSFER_BULK:
+            continue
+        if not (pkt.endpoint & 0x80) or not pkt.data:
+            continue
+        out.extend(pkt.data)
+        if len(out) > need:
+            return None
+    return bytes(out) if len(out) == need else None
+
+
+def _carve_cut_packets(
+    analysis: CaptureAnalysis,
+    preamble: BufferPreamble,
+    *,
+    line_bytes: int,
+    rows_per_line: int,
+) -> bytes | None:
+    """One row for each output line from a capture that stored only the start of each packet.
+
+    At 7200 dpi a read is about 122 KB and USBPcap keeps the first 65508 bytes.
+    The packets still say how long they were, so each one's place in the image is
+    known. The host reads the rows of one output line together, which leaves the
+    first of them whole in the file: its last bytes may sit in the short packet
+    before. That row is the line; the rest of the group is lost.
+    """
+    need = int(preamble.bulk_size)
+    if line_bytes < 6 or rows_per_line < 2 or need % (line_bytes * rows_per_line) != 0:
+        return None
+    end = min(
+        (p.packet_index for p in analysis.buffer_preambles if p.packet_index > preamble.packet_index),
+        default=len(analysis.packets),
+    )
+    # Stretches of the image that are in the file, as (offset, bytes).
+    runs: list[tuple[int, bytearray]] = []
+    offset = 0
+    cut = False
+    for pkt in analysis.packets[preamble.packet_index + 1 : end]:
+        if pkt.transfer != USBPCAP_TRANSFER_BULK:
+            continue
+        if not (pkt.endpoint & 0x80) or not pkt.data:
+            continue
+        wire = max(int(pkt.wire_len), len(pkt.data))
+        if runs and runs[-1][0] + len(runs[-1][1]) == offset:
+            runs[-1][1].extend(pkt.data)
+        else:
+            runs.append((offset, bytearray(pkt.data)))
+        cut = cut or wire > len(pkt.data)
+        offset += wire
+        if offset >= need:
+            break
+    if not cut or offset != need:
+        return None
+
+    rows: dict[int, bytes] = {}
+    for start, data in runs:
+        row = -(-start // line_bytes)
+        while (row + 1) * line_bytes <= start + len(data):
+            at = row * line_bytes - start
+            rows[row] = bytes(data[at : at + line_bytes])
+            row += 1
+    lines = need // (line_bytes * rows_per_line)
+    out = bytearray()
+    missing = 0
+    previous = bytes(line_bytes)
+    for line in range(lines):
+        found = next(
+            (rows[r] for r in range(line * rows_per_line, (line + 1) * rows_per_line) if r in rows),
+            None,
+        )
+        if found is None:
+            missing += 1
+            found = previous
+        out.extend(found)
+        previous = found
+    if missing > lines // 10:
+        return None
+    return bytes(out)
+
+
+def carve_bulk_after_preamble(
+    analysis: CaptureAnalysis,
+    preamble: BufferPreamble,
+    *,
+    lincnt_per_line: int = 4,
+) -> bytes | None:
+    """Concatenate bulk-IN payloads after one buffer preamble.
+
+    ``lincnt_per_line`` is the model's ``image_lincnt_per_line``; it is only
+    needed for a capture that cut its packets short.
+    """
+    if int(preamble.bulk_size) >= 64:
+        exact = _carve_announced_exactly(analysis, preamble)
+        if exact is not None:
+            return exact
     regs = registers_before_packet(analysis, preamble.packet_index, asic="GL128")
     snap = optical_snapshot(regs, asic="GL128")
     dpi = int(snap["dpiset"] or 0) * 6
     lincnt = snap["lincnt"]
+    window = snap
+    if not (snap["strpixel"] is not None and snap["endpixel"] is not None and snap["endpixel"] > snap["strpixel"]):
+        # GL845 keeps the pixel window in other registers.
+        window = optical_snapshot(regs, asic="GL845")
+    if dpi and lincnt and window["strpixel"] is not None and window["endpixel"] is not None:
+        span_px = (int(window["endpixel"]) - int(window["strpixel"])) // max(1, _GL128_NATIVE_DPI // dpi)
+        line_bytes = span_px * _RGB16_PIXEL_BYTES
+        if line_bytes > 0 and int(preamble.bulk_size) % line_bytes == 0:
+            wire_rows = int(preamble.bulk_size) // line_bytes
+            cut = _carve_cut_packets(
+                analysis,
+                preamble,
+                line_bytes=line_bytes,
+                rows_per_line=wire_rows * max(1, lincnt_per_line) // int(lincnt),
+            )
+            if cut is not None:
+                return cut
     # 7200: SilverFast still announces LINCNT×width×3, but the wire is one
     # 65508-byte RGB16 line per URB (LINCNT/4 lines). Filling the announced
     # size concatenates a second, brighter junk region — the white band.
@@ -460,7 +597,7 @@ def carve_bulk_after_preamble(
             continue
         if not (pkt.endpoint & 0x80) or not pkt.data:
             continue
-        if not _keep_bulk_in_payload(len(pkt.data), len(out)):
+        if not _keep_bulk_in_payload(len(pkt.data), len(out), native_dpi=dpi >= _GL128_NATIVE_DPI):
             continue
         piece = pkt.data
         room = need - len(out)
@@ -526,7 +663,11 @@ def enumerate_capture_passes(
     )
     passes: list[CaptureImagePass] = []
     for preamble, regs in snapshots:
-        bulk = carve_bulk_after_preamble(analysis, preamble)
+        bulk = carve_bulk_after_preamble(
+            analysis,
+            preamble,
+            lincnt_per_line=int(getattr(model, "image_lincnt_per_line", 0) or 4),
+        )
         if not bulk:
             continue
         kind = classify_capture_pass_kind(
@@ -636,6 +777,7 @@ def parse_usbpcap_packet(payload: bytes) -> UsbPcapPacket | None:
         function=function,
         data=bytes(data),
         control_stage=stage,
+        wire_len=int(data_length),
     )
 
 
@@ -991,14 +1133,23 @@ def geometry_for_capture_decode(
     # Capture DPISET wins over the Lab PPI spinner — wrong DPI shears the image
     # (width = span / (7200/dpi)).
     use_dpi = int(inferred_dpi or dpi or min(model.resolutions_dpi))
-    if area is None:
-        if model_is_scan_ready(model):
-            geo = compute_geometry(use_dpi, model=model, area=None)
-        else:
-            area = nonse_safe_area(model)
-            geo = compute_geometry(use_dpi, model=model, area=area)
-    else:
-        geo = compute_geometry(use_dpi, model=model, area=area)
+    # The vendor software also scans at resolutions the model table does not list
+    # (1200, 2400). The buffer layout below comes from the capture's registers, so
+    # the nearest listed resolution only supplies the remaining fields.
+    listed = [int(r) for r in model.resolutions_dpi]
+    base_dpi = use_dpi if use_dpi in listed else min(listed, key=lambda r: (abs(r - use_dpi), -r))
+    if area is None and not model_is_scan_ready(model):
+        area = nonse_safe_area(model)
+    geo = compute_geometry(base_dpi, model=model, area=area)
+    if base_dpi != use_dpi:
+        scale = use_dpi / base_dpi
+        geo = replace(
+            geo,
+            shift_r=round(geo.shift_r * scale),
+            shift_g=round(geo.shift_g * scale),
+            shift_b=round(geo.shift_b * scale),
+            shift_fraction=(0.0, 0.0, 0.0),
+        )
 
     # Ensure image_bulk / preamble are resolved before sizing.
     if bulk is None:
@@ -1012,13 +1163,29 @@ def geometry_for_capture_decode(
     endp = snap["endpixel"]
     lincnt = snap["lincnt"]
 
-    # --- GL128: host sizes as LINCNT×width×3, wire is 16-bit chunky ---
-    if asic_u in {"GL128", "GL124"} and strp is not None and endp is not None and endp > strp:
+    # The GL845 models with a 7200 dpi sensor (8200i, 8100) deliver the same layout
+    # as GL128: whole RGB16 lines of the pixel window's width fill the buffer.
+    windowed = asic_u in {"GL128", "GL124"}
+    if not windowed and bulk and strp is not None and endp is not None and endp > strp:
+        span_px = (int(endp) - int(strp)) // max(1, _GL128_NATIVE_DPI // max(1, use_dpi))
+        windowed = (
+            pre is not None
+            and pre.w_index == _IMAGE_BUFFER_WINDEX
+            and span_px >= 1
+            and len(bulk) % (span_px * 6) == 0
+        )
+
+    # --- Windowed: host sizes as LINCNT×width×3, wire is 16-bit chunky ---
+    if windowed and strp is not None and endp is not None and endp > strp:
         factor = max(1, _GL128_NATIVE_DPI // max(1, use_dpi))
         span_w = (int(endp) - int(strp)) // factor
-        # Authoritative width from declared bulk size when it divides cleanly.
+        # The STR/END span is the width when whole lines of it fill the buffer.
+        # LINCNT counts two units per USB row on some models and one on others
+        # (8300i SE), so a width from the buffer size and LINCNT comes second.
         width = span_w if span_w >= 1 else int(geo.pixels)
-        if lincnt and bulk and int(lincnt) > 0 and len(bulk) % (int(lincnt) * 3) == 0:
+        if span_w >= 1 and bulk and len(bulk) % (span_w * 6) == 0:
+            pass
+        elif lincnt and bulk and int(lincnt) > 0 and len(bulk) % (int(lincnt) * 3) == 0:
             width = len(bulk) // (int(lincnt) * 3)
         elif bulk:
             # Nearby width search: pick stride that divides the buffer and is
