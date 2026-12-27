@@ -16,8 +16,14 @@ def _blur(noise: np.ndarray, sigma: float) -> np.ndarray:
     return np.fft.irfft2(np.fft.rfft2(noise) * np.exp(-2.0 * np.pi**2 * sigma**2 * (fx**2 + fy**2)), noise.shape)
 
 
-def _film(shift: tuple[float, float], *, defects: bool = True, seed: int = 5) -> tuple[np.ndarray, np.ndarray]:
-    """RGB with picture, grain and defects; IR with the defects only, displaced by ``shift``."""
+def _film(
+    shift: tuple[float, float], *, defects: bool = True, seed: int = 5, ir_softness: float = 1.0
+) -> tuple[np.ndarray, np.ndarray]:
+    """RGB with picture, grain and defects; IR with the defects only, displaced by ``shift``.
+
+    ``ir_softness`` widens every defect in the IR plane by that factor and makes it
+    shallower, so that it blocks the same amount of light.
+    """
     rng = np.random.default_rng(seed)
     h, w = 900, 1200
     yy, xx = np.mgrid[0:h, 0:w].astype(np.float64)
@@ -25,24 +31,36 @@ def _film(shift: tuple[float, float], *, defects: bool = True, seed: int = 5) ->
     picture = 20000.0 + 6000.0 * picture / picture.std()
     spots = list(zip(rng.uniform(40, w - 40, 160), rng.uniform(40, h - 40, 160), rng.uniform(0.3, 0.9, 160), strict=True))
 
-    def transmission(dx: float, dy: float) -> np.ndarray:
+    def transmission(dx: float, dy: float, softness: float = 1.0) -> np.ndarray:
         out = np.ones((h, w))
         if defects:
             for x, y, depth in spots:
                 window = np.s_[int(y) - 20 : int(y) + 21, int(x) - 20 : int(x) + 21]
-                blob = np.exp(-((xx[window] - x - dx) ** 2 + (yy[window] - y - dy) ** 2) / (2 * 1.8**2))
-                out[window] *= 1.0 - depth * blob
+                sigma = 1.8 * softness
+                blob = np.exp(-((xx[window] - x - dx) ** 2 + (yy[window] - y - dy) ** 2) / (2 * sigma**2))
+                out[window] *= 1.0 - depth / softness**2 * blob
         return out
 
     grain = 1.0 + 0.05 * rng.standard_normal((h, w, 3))
     rgb = picture[:, :, None] * grain * transmission(0.0, 0.0)[:, :, None]
-    ir = 45000.0 * (1.0 + 0.01 * rng.standard_normal((h, w))) * transmission(*shift)
+    ir = 45000.0 * (1.0 + 0.01 * rng.standard_normal((h, w))) * transmission(*shift, ir_softness)
     return tuple(np.clip(np.rint(a), 0, 65535).astype(np.uint16) for a in (rgb, ir))
 
 
 @pytest.mark.parametrize("shift", [(0.0, 0.0), (0.2, -1.8), (-4.8, 2.2), (7.4, -6.3)])
 def test_recovers_the_shift_of_the_defects(shift):
     rgb, ir = _film(shift)
+    found = estimate_defect_shift(rgb, ir)
+    assert found is not None
+    assert found.dx == pytest.approx(-shift[0], abs=0.15)
+    assert found.dy == pytest.approx(-shift[1], abs=0.15)
+
+
+@pytest.mark.parametrize("shift", [(0.14, -0.62), (0.44, -6.04), (-0.72, 1.41), (-13.3, 12.6)])
+def test_recovers_the_shift_when_the_ir_plane_is_softer(shift):
+    """A speck is two to three times wider in IR on some scanners, which makes the
+    correlation peak several pixels wide."""
+    rgb, ir = _film(shift, ir_softness=2.5)
     found = estimate_defect_shift(rgb, ir)
     assert found is not None
     assert found.dx == pytest.approx(-shift[0], abs=0.15)
