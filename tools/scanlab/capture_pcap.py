@@ -77,6 +77,9 @@ class UsbPcapPacket:
     function: int
     data: bytes
     control_stage: int | None = None
+    #: Length of the transfer on the wire. Larger than ``len(data)`` when the
+    #: capture stored only the start of the packet; 0 when not known.
+    wire_len: int = 0
 
 
 @dataclass(frozen=True)
@@ -467,10 +470,86 @@ def _carve_announced_exactly(
     return bytes(out) if len(out) == need else None
 
 
-def carve_bulk_after_preamble(
-    analysis: CaptureAnalysis, preamble: BufferPreamble
+def _carve_cut_packets(
+    analysis: CaptureAnalysis,
+    preamble: BufferPreamble,
+    *,
+    line_bytes: int,
+    rows_per_line: int,
 ) -> bytes | None:
-    """Concatenate bulk-IN payloads after one buffer preamble."""
+    """One row for each output line from a capture that stored only the start of each packet.
+
+    At 7200 dpi a read is about 122 KB and USBPcap keeps the first 65508 bytes.
+    The packets still say how long they were, so each one's place in the image is
+    known. The host reads the rows of one output line together, which leaves the
+    first of them whole in the file: its last bytes may sit in the short packet
+    before. That row is the line; the rest of the group is lost.
+    """
+    need = int(preamble.bulk_size)
+    if line_bytes < 6 or rows_per_line < 2 or need % (line_bytes * rows_per_line) != 0:
+        return None
+    end = min(
+        (p.packet_index for p in analysis.buffer_preambles if p.packet_index > preamble.packet_index),
+        default=len(analysis.packets),
+    )
+    # Stretches of the image that are in the file, as (offset, bytes).
+    runs: list[tuple[int, bytearray]] = []
+    offset = 0
+    cut = False
+    for pkt in analysis.packets[preamble.packet_index + 1 : end]:
+        if pkt.transfer != USBPCAP_TRANSFER_BULK:
+            continue
+        if not (pkt.endpoint & 0x80) or not pkt.data:
+            continue
+        wire = max(int(pkt.wire_len), len(pkt.data))
+        if runs and runs[-1][0] + len(runs[-1][1]) == offset:
+            runs[-1][1].extend(pkt.data)
+        else:
+            runs.append((offset, bytearray(pkt.data)))
+        cut = cut or wire > len(pkt.data)
+        offset += wire
+        if offset >= need:
+            break
+    if not cut or offset != need:
+        return None
+
+    rows: dict[int, bytes] = {}
+    for start, data in runs:
+        row = -(-start // line_bytes)
+        while (row + 1) * line_bytes <= start + len(data):
+            at = row * line_bytes - start
+            rows[row] = bytes(data[at : at + line_bytes])
+            row += 1
+    lines = need // (line_bytes * rows_per_line)
+    out = bytearray()
+    missing = 0
+    previous = bytes(line_bytes)
+    for line in range(lines):
+        found = next(
+            (rows[r] for r in range(line * rows_per_line, (line + 1) * rows_per_line) if r in rows),
+            None,
+        )
+        if found is None:
+            missing += 1
+            found = previous
+        out.extend(found)
+        previous = found
+    if missing > lines // 10:
+        return None
+    return bytes(out)
+
+
+def carve_bulk_after_preamble(
+    analysis: CaptureAnalysis,
+    preamble: BufferPreamble,
+    *,
+    lincnt_per_line: int = 4,
+) -> bytes | None:
+    """Concatenate bulk-IN payloads after one buffer preamble.
+
+    ``lincnt_per_line`` is the model's ``image_lincnt_per_line``; it is only
+    needed for a capture that cut its packets short.
+    """
     if int(preamble.bulk_size) >= 64:
         exact = _carve_announced_exactly(analysis, preamble)
         if exact is not None:
@@ -479,6 +558,23 @@ def carve_bulk_after_preamble(
     snap = optical_snapshot(regs, asic="GL128")
     dpi = int(snap["dpiset"] or 0) * 6
     lincnt = snap["lincnt"]
+    window = snap
+    if not (snap["strpixel"] is not None and snap["endpixel"] is not None and snap["endpixel"] > snap["strpixel"]):
+        # GL845 keeps the pixel window in other registers.
+        window = optical_snapshot(regs, asic="GL845")
+    if dpi and lincnt and window["strpixel"] is not None and window["endpixel"] is not None:
+        span_px = (int(window["endpixel"]) - int(window["strpixel"])) // max(1, _GL128_NATIVE_DPI // dpi)
+        line_bytes = span_px * _RGB16_PIXEL_BYTES
+        if line_bytes > 0 and int(preamble.bulk_size) % line_bytes == 0:
+            wire_rows = int(preamble.bulk_size) // line_bytes
+            cut = _carve_cut_packets(
+                analysis,
+                preamble,
+                line_bytes=line_bytes,
+                rows_per_line=wire_rows * max(1, lincnt_per_line) // int(lincnt),
+            )
+            if cut is not None:
+                return cut
     # 7200: SilverFast still announces LINCNT×width×3, but the wire is one
     # 65508-byte RGB16 line per URB (LINCNT/4 lines). Filling the announced
     # size concatenates a second, brighter junk region — the white band.
@@ -567,7 +663,11 @@ def enumerate_capture_passes(
     )
     passes: list[CaptureImagePass] = []
     for preamble, regs in snapshots:
-        bulk = carve_bulk_after_preamble(analysis, preamble)
+        bulk = carve_bulk_after_preamble(
+            analysis,
+            preamble,
+            lincnt_per_line=int(getattr(model, "image_lincnt_per_line", 0) or 4),
+        )
         if not bulk:
             continue
         kind = classify_capture_pass_kind(
@@ -677,6 +777,7 @@ def parse_usbpcap_packet(payload: bytes) -> UsbPcapPacket | None:
         function=function,
         data=bytes(data),
         control_stage=stage,
+        wire_len=int(data_length),
     )
 
 
@@ -1062,8 +1163,8 @@ def geometry_for_capture_decode(
     endp = snap["endpixel"]
     lincnt = snap["lincnt"]
 
-    # GL845 models driven with the 24-bit pixel window (8200i, 8100) deliver the same
-    # layout as GL128: whole RGB16 lines of the window's width fill the buffer.
+    # The GL845 models with a 7200 dpi sensor (8200i, 8100) deliver the same layout
+    # as GL128: whole RGB16 lines of the pixel window's width fill the buffer.
     windowed = asic_u in {"GL128", "GL124"}
     if not windowed and bulk and strp is not None and endp is not None and endp > strp:
         span_px = (int(endp) - int(strp)) // max(1, _GL128_NATIVE_DPI // max(1, use_dpi))
