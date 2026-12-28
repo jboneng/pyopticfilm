@@ -307,6 +307,7 @@ def _film_loader_geometry(
         shift_r=shift_r,
         shift_g=shift_g,
         shift_b=shift_b,
+        shift_fraction=_ld_shift_fractions(asic_dpi, model),
         optical_line_count=pairs * per_line,
         line_bytes=pixels * 3 * 2,
         channels=3,
