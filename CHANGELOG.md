@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Fixed
+
+- **Colour registration at 720 and 1440 dpi on the other GL128 models** (8200i SE, 8100 V2, 135i, 135) ([#224](https://github.com/jboneng/pyopticfilm/issues/224)). They round the sensor line distance to whole rows in the same way the 8300i SE did before 1.4.1: 2.4 / 4.8 rows at 720 dpi and 4.8 / 9.6 at 1440 dpi. The remainder is now interpolated on every GL128 model, which should take out a colour fringe of about half a row on horizontal edges at 720 dpi. The 135i and 135 have no 1440 dpi, so only 720 dpi changes there. Scan registers, image size and the other resolutions are unchanged. Not yet run on hardware on any of the four models. On an 8200i SE, 1440 dpi scans made before this change were already within 0.1 rows, so no visible change is expected there.
+
 ## [1.4.1] - 2026-12-28
 
 ### Added

@@ -558,6 +558,16 @@ class Gl128Common:
         """Native lines the ASIC returns per *ASIC* output line."""
         return max(1, self.optical_resolution // self.asic_dpi_for(resolution))
 
+    def ld_shift_fraction(self, ld: int, asic_dpi: int) -> float:
+        """Rows the leaf's rounded ``scaled_ld_shift`` drops; the pipeline interpolates them.
+
+        The line distances are whole rows except at 720 dpi (2.4 and 4.8 rows) and
+        1440 dpi (4.8 and 9.6). Rounded, an 8300i SE at 720 dpi had red 0.44 and
+        blue 0.53 rows off green on one silver B&W frame.
+        """
+        exact = int(ld) * int(asic_dpi) / int(self.motor_base_ydpi)
+        return exact - round(exact)
+
     def image_line_margin(self, resolution: int) -> int:
         """Lines SilverFast scans past the frame or crop height on an image pass.
 

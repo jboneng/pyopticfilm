@@ -14,7 +14,10 @@ from dataclasses import replace
 import numpy as np
 import pytest
 
+from pyopticfilm.device.model_135 import MODEL_135
+from pyopticfilm.device.model_135i import MODEL_135I
 from pyopticfilm.device.model_8100_v2 import MODEL_8100_V2
+from pyopticfilm.device.model_8200i import MODEL_8200I
 from pyopticfilm.device.model_8200i_se import MODEL_8200I_SE
 from pyopticfilm.device.model_8300i_se import MODEL_8300I_SE
 from pyopticfilm.scan.calibrate import CalibEntry, Calibrator
@@ -182,22 +185,59 @@ def test_8300i_line_shift_keeps_fraction(dpi: int, fraction: tuple[float, float,
     assert geo.shift_fraction == pytest.approx(fraction)
 
 
-def test_line_shift_fraction_is_8300i_only():
-    for model in (MODEL_8200I_SE, MODEL_8100_V2):
-        geo = compute_geometry(720, model=model, area=None)
+_FLATBED_GL128 = (MODEL_8200I_SE, MODEL_8100_V2, MODEL_8300I_SE)
+_LOADER_GL128 = (MODEL_135I, MODEL_135)
+_FRACTIONAL = [(m, dpi) for m in _FLATBED_GL128 for dpi in (720, 1440)] + [
+    (m, 720) for m in _LOADER_GL128
+]
+
+
+@pytest.mark.parametrize("model", _FLATBED_GL128, ids=lambda m: type(m).__name__)
+@pytest.mark.parametrize(
+    ("dpi", "fraction"),
+    [(720, (0.0, 0.4, -0.2)), (1440, (0.0, -0.2, -0.4))],
+)
+def test_gl128_flatbed_line_shift_keeps_fraction(model, dpi: int, fraction):
+    geo = compute_geometry(dpi, model=model, area=None)
+    assert geo.shift_fraction == pytest.approx(fraction)
+
+
+@pytest.mark.parametrize("model", _LOADER_GL128, ids=lambda m: type(m).__name__)
+def test_gl128_loader_line_shift_keeps_fraction(model):
+    """The loader's red and blue rows are the other way round."""
+    geo = compute_geometry(720, model=model, area=None)
+    assert geo.shift_fraction == pytest.approx((-0.2, 0.4, 0.0))
+
+
+@pytest.mark.parametrize(
+    "model", _FLATBED_GL128 + _LOADER_GL128, ids=lambda m: type(m).__name__
+)
+def test_gl128_line_shift_fraction_only_at_720_and_1440(model):
+    for dpi in model.resolutions_dpi:
+        if dpi in (720, 1440):
+            continue
+        geo = compute_geometry(dpi, model=model, area=None)
+        assert geo.shift_fraction == (0.0, 0.0, 0.0), dpi
+
+
+def test_line_shift_fraction_is_gl128_only():
+    for dpi in MODEL_8200I.resolutions_dpi:
+        geo = compute_geometry(dpi, model=MODEL_8200I, area=None)
         assert geo.shift_fraction == (0.0, 0.0, 0.0)
 
 
-@pytest.mark.parametrize("dpi", [720, 1440])
-def test_8300i_fractional_line_shift_aligns_channels(dpi: int):
+@pytest.mark.parametrize(
+    ("model", "dpi"), _FRACTIONAL, ids=lambda v: v if isinstance(v, int) else type(v).__name__
+)
+def test_gl128_fractional_line_shift_aligns_channels(model, dpi: int):
     """Channels sampled at the exact sensor line distance line up after the shift."""
-    geo = compute_geometry(dpi, model=MODEL_8300I_SE, area=None)
+    geo = compute_geometry(dpi, model=model, area=None)
     rows = np.arange(geo.lines + geo.num_staggered_lines + geo.max_color_shift)
-    base = MODEL_8300I_SE.motor_base_ydpi
-    lds = (MODEL_8300I_SE.ld_shift_r, MODEL_8300I_SE.ld_shift_g, MODEL_8300I_SE.ld_shift_b)
+    base = model.motor_base_ydpi
+    lds = (model.ld_shift_r, model.ld_shift_g, model.ld_shift_b)
     planes = [30_000 + 10_000 * np.sin((rows - ld * dpi / base) * 2 * np.pi / 16) for ld in lds]
     rgb = np.repeat(np.stack(planes, axis=1)[:, None, :], 4, axis=1).round().astype(np.uint16)
-    pipe = ImagePipeline(MODEL_8300I_SE)
+    pipe = ImagePipeline(model)
 
     def spread(g) -> int:
         out = pipe.apply_line_shifts(rgb, g)[4:-4].astype(int)
