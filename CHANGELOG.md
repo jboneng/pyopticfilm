@@ -6,9 +6,19 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [1.4.2] - 2027-01-02
+
 ### Fixed
 
 - **Colour registration at 720 and 1440 dpi on the other GL128 models** (8200i SE, 8100 V2, 135i, 135) ([#224](https://github.com/jboneng/pyopticfilm/issues/224)). They round the sensor line distance to whole rows in the same way the 8300i SE did before 1.4.1: 2.4 / 4.8 rows at 720 dpi and 4.8 / 9.6 at 1440 dpi. The remainder is now interpolated on every GL128 model, which should take out a colour fringe of about half a row on horizontal edges at 720 dpi. The 135i and 135 have no 1440 dpi, so only 720 dpi changes there. Scan registers, image size and the other resolutions are unchanged. On an 8200i SE, one 720 dpi buffer assembled both ways went from R-G -0.42 and B-G -0.58 rows to -0.08 and -0.01, the level of a 900 dpi scan of the same frame. At 1440 dpi the error stays at about 0.1 rows and only changes sign (R-G +0.06 to -0.06, B-G -0.08 to +0.08), as on the 8300i SE. Not run on an 8100 V2, a 135i or a 135.
+
+### Changed
+
+- **[docs/gl128-model-comparison.md](docs/gl128-model-comparison.md) §6 has a table of the colour line shift per resolution** on the GL128 models, with the measured offsets before and after the 720 and 1440 dpi correction on the 8300i SE and 8200i SE.
+
+### Contributors
+
+- [@deessee0](https://github.com/deessee0) for the fractional line shift. They found the rounding on the 8300i SE ([#211](https://github.com/jboneng/pyopticfilm/issues/211)) and wrote the interpolation that corrects it ([#212](https://github.com/jboneng/pyopticfilm/pull/212)); this release applies that work to the other GL128 models.
 
 ## [1.4.1] - 2026-12-28
 

@@ -469,6 +469,47 @@ session 13 crop is STR 386. 135i uses a much smaller STR (35) and a
 shorter 7200 `LINCNT` (20340) — a different window, not a drop-in of
 either manual-feeder crop.
 
+### Colour line shift (host)
+
+The three sensor rows sit 24 rows apart at 7200 dpi: green 24 and blue 48
+behind red on the 8200i SE, 8100 V2 and 8300i SE; green 24 and red 48 behind
+blue on the 135i and 135, where the film moves past a fixed sensor. The host
+scales the distance to the scan resolution and shifts each channel by it.
+
+| PPI | Green | Other channel | Host |
+|-----|-------|---------------|------|
+| 600 | 2 | 4 | whole rows |
+| 720 | 2.4 | 4.8 | 2 and 5 rows, plus +0.4 and -0.2 interpolated |
+| 900 | 3 | 6 | whole rows |
+| 1200 | 4 | 8 | whole rows |
+| 1440 | 4.8 | 9.6 | 5 and 10 rows, plus -0.2 and -0.4 interpolated |
+| 1800 | 6 | 12 | whole rows |
+| 2400 | 8 | 16 | whole rows |
+| 3600 | 12 | 24 | whole rows |
+| 7200 | 24 | 48 | whole rows |
+
+`scaled_ld_shift()` on each leaf rounds to whole rows and
+`Gl128Common.ld_shift_fraction()` returns what the rounding dropped. The
+pipeline samples a channel with a non-zero fraction with the cubic used for
+the column unstagger; the others are whole-row copies. Calibration strips stay
+on whole rows. 150 and 300 dpi are scanned at 600. The 135i and 135 have no
+1440 dpi.
+
+Measured, in rows against green (R-G, B-G), without and with the fraction:
+
+| Model | PPI | Rounded only | With fraction |
+|-------|-----|--------------|---------------|
+| 8300i SE | 720 | -0.41, -0.52 | -0.04, +0.06 |
+| 8300i SE | 1440 | +0.12, -0.10 | -0.08, +0.11 |
+| 8200i SE | 720 | -0.42, -0.58 | -0.08, -0.01 |
+| 8200i SE | 1440 | +0.06, -0.08 | -0.06, +0.08 |
+| 8200i SE | 900 (no fraction) | -0.05, +0.05 | same |
+
+720 dpi comes down to the level of the whole-row resolutions. At 1440 dpi the
+error is about 0.1 rows either way and only changes sign. The 8100 V2, 135i
+and 135 have not been measured
+([#224](https://github.com/jboneng/pyopticfilm/issues/224)).
+
 ---
 
 ## 7. AHB RAM map

@@ -32,7 +32,8 @@ Two properties of this map are worth knowing before reading the code:
 SilverFast 9 PPI ladder (session ``13_ppi_ladder``): 150, 300, 600, 720, 900,
 1200, 1440, 1800, 2400, 3600, 7200. Below 600 dpi the ASIC is programmed like
 600 (``DPISET`` floors at 100); the host downsamples. ``STAGGER`` was clear at
-every PPI including 7200. Host assemble still rounds mid-ladder ``ld_shift`` and
+every PPI including 7200. Host assemble rounds mid-ladder ``ld_shift``,
+interpolates the remainder at 720/1440 (``Gl128Common.ld_shift_fraction``) and
 unstaggers columns at 1440/2400 (Scan Lab TIFF-validated; ASIC bit stays clear).
 
 Shared GL128 tables and helpers live in :mod:`pyopticfilm.device.gl128_common`.
