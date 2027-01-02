@@ -158,7 +158,10 @@ Points to follow:
 - **Define host-assembly hooks explicitly.** `scan/geometry.py` looks up
   `stagger_y_for` and `scaled_ld_shift` with `getattr` because those hooks
   span families. Define both on every leaf that needs them, with the leaf's
-  own table, so the behaviour is visible in the leaf.
+  own table, so the behaviour is visible in the leaf. A leaf that rounds its
+  line shift can also define `ld_shift_fraction`, which returns the part of a
+  row the rounding dropped so the pipeline interpolates it. The GL128 leaves
+  inherit it from `Gl128Common`; it matters at 720 and 1440 dpi.
 
 ### 2. Put large tables in their own module
 

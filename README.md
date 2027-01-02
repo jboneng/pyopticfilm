@@ -500,7 +500,7 @@ Project layout:
 
 ## Changelog
 
-See [CHANGELOG.md](CHANGELOG.md) for release notes. Latest release: [v1.4.1 on GitHub](https://github.com/jboneng/pyopticfilm/releases/tag/v1.4.1).
+See [CHANGELOG.md](CHANGELOG.md) for release notes. Latest release: [v1.4.2 on GitHub](https://github.com/jboneng/pyopticfilm/releases/tag/v1.4.2).
 
 ## License
 
